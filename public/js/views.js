@@ -2,8 +2,15 @@ import { escapeHtml as h, formatPrice, availabilityLabel } from "./format.js";
 import { APP } from "./config.js";
 import { contactUrl } from "./contact.js";
 import { catalogOf, normalizeIcon } from "./catalogs.js";
+import { DEFAULT_FILTERS, filterProducts, activeFilterCount } from "./filters.js";
 
 const money = (n) => formatPrice(n, APP);
+const SORT_OPTIONS = [
+  ["recent", "Más recientes"],
+  ["price-asc", "Precio: menor a mayor"],
+  ["price-desc", "Precio: mayor a menor"],
+  ["name", "Nombre (A–Z)"],
+];
 
 /* Barra de catálogos (RF-13): «Todos» + un enlace por catálogo. */
 export function catalogNavHTML(catalogs, activeId = null) {
@@ -18,40 +25,92 @@ export function catalogNavHTML(catalogs, activeId = null) {
   </nav>`;
 }
 
-/* Portada (RF-13): tarjetas de catálogos con su conteo + todos los productos. */
-export function homeHTML(catalogs, products = []) {
+/* Barra de búsqueda y filtros (RF-14): tipo, texto y botón Filtros con contador. */
+export function searchBarHTML(catalogs = [], filters = DEFAULT_FILTERS) {
   const list = Array.isArray(catalogs) ? catalogs : [];
-  const items = Array.isArray(products) ? products : [];
+  const f = { ...DEFAULT_FILTERS, ...(filters ?? {}) };
+  const count = activeFilterCount(f);
+  const options = list.map((c) => `<option value="${h(c.id)}"${f.catalogId === c.id ? " selected" : ""}>${h(c.name)}</option>`).join("");
+  return `<form class="filters-bar" id="filtersBar" role="search">
+    <div class="filter-field">
+      <label for="filterCatalog">Tipo</label>
+      <select id="filterCatalog" name="catalogId">
+        <option value=""${f.catalogId ? "" : " selected"}>Todos</option>${options}
+      </select>
+    </div>
+    <div class="filter-field filter-grow">
+      <label for="filterQ">Buscar</label>
+      <input id="filterQ" name="q" type="search" value="${h(f.q)}" placeholder="Buscar producto" autocomplete="off">
+    </div>
+    <button class="btn" type="submit">Buscar</button>
+    <button class="btn ghost" type="button" id="openFilters" aria-haspopup="dialog" aria-controls="filters">Filtros${count ? ` <span class="filter-count" aria-label="${count} filtros activos">${count}</span>` : ""}</button>
+  </form>`;
+}
+
+/* Panel de filtros avanzados (RF-14). */
+export function filterDialogHTML(filters = DEFAULT_FILTERS) {
+  const f = { ...DEFAULT_FILTERS, ...(filters ?? {}) };
+  const numberValue = (n) => (typeof n === "number" && Number.isFinite(n) ? String(n) : "");
+  return `<dialog id="filters" aria-labelledby="filtersTitle">
+    <h2 id="filtersTitle">Filtros</h2>
+    <label for="minPrice">Precio mínimo</label>
+    <input id="minPrice" type="text" inputmode="decimal" value="${h(numberValue(f.minPrice))}" placeholder="Sin límite">
+    <label for="maxPrice">Precio máximo</label>
+    <input id="maxPrice" type="text" inputmode="decimal" value="${h(numberValue(f.maxPrice))}" placeholder="Sin límite">
+    <label for="sort">Ordenar por</label>
+    <select id="sort">${SORT_OPTIONS.map(([value, label]) => `<option value="${value}"${f.sort === value ? " selected" : ""}>${label}</option>`).join("")}</select>
+    <label class="check" for="hideSold"><input id="hideSold" type="checkbox"${f.hideSold ? " checked" : ""}> Ocultar vendidos</label>
+    <div class="actions"><button type="button" class="btn ghost" id="clearFilters">Limpiar</button><button type="button" class="btn" id="applyFilters">Aplicar</button></div>
+  </dialog>`;
+}
+
+function emptyResultsHTML(message) {
+  return `<p class="msg">${h(message)}</p>
+    <p class="filters-empty"><button type="button" class="btn ghost" id="clearFiltersEmpty">Limpiar filtros</button></p>`;
+}
+
+/* Portada (RF-13): tarjetas de catálogos con su conteo + todos los productos. */
+export function homeHTML(catalogs, products = [], { filters = DEFAULT_FILTERS } = {}) {
+  const list = Array.isArray(catalogs) ? catalogs : [];
+  const all = Array.isArray(products) ? products : [];
   const cards = list.map((c) => {
-    const count = items.filter((p) => catalogOf(p) === c.id).length;
+    const count = all.filter((p) => catalogOf(p) === c.id).length;
     return `<a class="catalog-card" href="#/c/${encodeURIComponent(c.id)}">
       <i class="fi ${h(normalizeIcon(c.icon))}" aria-hidden="true"></i>
       <h3>${h(c.name)}</h3>
       <p>${h(String(count))} productos</p>
     </a>`;
   }).join("");
+  const items = filterProducts(all, filters);
+  const empty = all.length ? "Ningún producto coincide con los filtros." : "Aún no hay productos en el catálogo.";
   return `<section class="catalog-section" aria-labelledby="catalogsTitle">
     <h2 id="catalogsTitle">Catálogos</h2>
     <div class="catalog-grid">${cards}</div>
   </section>
   <section class="catalog-section" aria-labelledby="allProductsTitle">
     <h2 id="allProductsTitle">Todos los productos</h2>
-    ${listHTML(items)}
-  </section>`;
+    ${searchBarHTML(list, filters)}
+    <p class="catalog-count" aria-live="polite">${h(String(items.length))} productos</p>
+    ${items.length ? listHTML(items) : emptyResultsHTML(empty)}
+  </section>
+  ${filterDialogHTML(filters)}`;
 }
 
-/* Página de un catálogo (RF-13): nombre, conteo y grid. */
-export function catalogPageHTML(catalog, products = []) {
-  const items = Array.isArray(products) ? products : [];
+/* Página de un catálogo (RF-13): nombre, filtros, conteo y grid. */
+export function catalogPageHTML(catalog, products = [], { filters = DEFAULT_FILTERS, catalogs = [] } = {}) {
+  const all = Array.isArray(products) ? products : [];
+  const options = Array.isArray(catalogs) ? [...catalogs] : [];
+  if (catalog && !options.some((c) => c.id === catalog.id)) options.push(catalog);
+  const items = filterProducts(all, filters);
   const name = catalog?.name ?? "";
-  const body = items.length
-    ? listHTML(items)
-    : '<p class="msg">Aún no hay productos en este catálogo.</p>';
+  const empty = all.length ? "Ningún producto coincide con los filtros." : "Aún no hay productos en este catálogo.";
   return `<section class="catalog-page" aria-labelledby="catalogTitle">
     <h1 id="catalogTitle">${h(name)}</h1>
-    <p class="catalog-count">${h(String(items.length))} productos</p>
-    ${body}
-  </section>`;
+    ${searchBarHTML(options, filters)}
+    <p class="catalog-count" aria-live="polite">${h(String(items.length))} productos</p>
+    ${items.length ? listHTML(items) : emptyResultsHTML(empty)}
+  </section>
+  ${filterDialogHTML(filters)}`;
 }
 
 

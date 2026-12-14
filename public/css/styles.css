@@ -8,8 +8,7 @@ body{margin:0;font-family:var(--font);background:var(--bg);color:var(--ink);line
 a{color:inherit}
 .top{display:flex;gap:1rem;align-items:center;padding:.8rem clamp(1rem,4vw,2.5rem);border-bottom:2px solid var(--pink);position:sticky;top:0;background:var(--bg);z-index:5}
 .brand{font-weight:800;font-size:1.6rem;text-decoration:none;color:var(--pink);letter-spacing:-.02em}
-#search{flex:1;max-width:28rem;margin-left:auto;padding:.55rem .9rem;border:1.5px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font:inherit}
-.adm{font-size:.9rem;color:var(--mute);text-decoration:none}
+.adm{font-size:.9rem;color:var(--mute);text-decoration:none;margin-left:auto}
 main{padding:1.5rem clamp(1rem,4vw,2.5rem) 4rem;max-width:72rem;margin:auto}
 :focus-visible{outline:3px solid var(--pink);outline-offset:2px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:1.4rem 1.1rem}
@@ -81,6 +80,23 @@ fieldset.theme-group legend{font-weight:600;padding:0 .4rem}
 .contact-card label{margin-top:.8rem}
 .contact-card input{max-width:24rem}
 .contact-actions{margin:.8rem 0 0}
+
+/* ---------- Barra y panel de filtros (RF-14) ---------- */
+.filters-bar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.7rem;background:var(--card);border:1.5px solid var(--line);border-radius:1.4rem;padding:1rem;margin:0 0 1rem}
+.filter-field{display:flex;flex-direction:column;gap:.2rem;min-width:9rem}
+.filter-field.filter-grow{flex:1;min-width:12rem}
+.filter-field label{font-size:.8rem;font-weight:600;color:var(--mute);margin:0}
+.filters-bar select,.filters-bar input{width:100%;padding:.55rem .8rem;border:1.5px solid var(--line);border-radius:.8rem;background:var(--bg);color:var(--ink);font:inherit}
+.filters-bar .btn{flex:none}
+.filter-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.35rem;height:1.35rem;padding:0 .35rem;border-radius:999px;background:var(--pink);color:#fff;font-size:.78rem;font-weight:700}
+.filters-empty{text-align:center;margin:-.6rem 0 1rem}
+#filters{background:var(--card);color:var(--ink);border:1.5px solid var(--line);border-radius:1.4rem;padding:1.4rem;width:100%;max-width:min(26rem,calc(100vw - 2rem));box-shadow:0 12px 40px rgba(0,0,0,.25)}
+#filters::backdrop{background:rgba(0,0,0,.5)}
+#filters h2{margin:0 0 1rem;font-size:1.3rem}
+#filters .actions{margin-top:1.2rem;display:flex;gap:.6rem;justify-content:flex-end}
+#filters .check{display:flex;align-items:center;gap:.6rem;margin:.9rem 0 0;cursor:pointer}
+#filters .check input{width:1.15rem;height:1.15rem;margin:0;accent-color:var(--pink);flex:none}
+@media(max-width:760px){.filters-bar{align-items:stretch}.filters-bar .btn{flex:1}.filter-field,.filter-field.filter-grow{min-width:100%}}
 
 /* ---------- Catálogos públicos y panel (RF-13) ---------- */
 .catalog-nav{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 1.5rem}

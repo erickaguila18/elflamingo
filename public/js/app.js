@@ -12,10 +12,11 @@ import { buildProduct } from "./product.js";
 import { initSettings } from "./settings-ui.js";
 import { normalizeWhatsapp, resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOGS, DEFAULT_CATALOG_ID, resolveCatalogs, catalogOf, slugify, uniqueSlug, normalizeIcon, validateCatalog } from "./catalogs.js";
+import { DEFAULT_FILTERS, parseFilterNumber } from "./filters.js";
 
 const $app = document.getElementById("app");
-const $search = document.getElementById("search");
-let user = null, cache = null, q = "";
+let user = null, cache = null;
+let filters = { ...DEFAULT_FILTERS };
 let photos = [], editId = null, editingCatalogId = null;
 let catalogsCache = null;
 
@@ -32,20 +33,22 @@ async function loadCatalogs() {
 
 async function render() {
   const r = parseRoute(location.hash);
-  $search.style.display = r.name === "list" ? "" : "none";
-  document.querySelector(".top").classList.toggle("no-search", r.name !== "list");
   $app.innerHTML = '<p class="msg">Cargando…</p>';
   try {
     if (r.name === "list") {
+      filters = { ...filters, catalogId: "" };
       const [list, catalogs] = await Promise.all([products(), loadCatalogs()]);
-      $app.innerHTML = catalogNavHTML(catalogs, null) + homeHTML(catalogs, list);
+      $app.innerHTML = catalogNavHTML(catalogs, null) + homeHTML(catalogs, list, { filters });
+      bindFilters({ catalogs, route: r.name });
     } else if (r.name === "catalog") {
+      filters = { ...filters, catalogId: r.id };
       const [list, catalogs] = await Promise.all([products(), loadCatalogs()]);
       const catalog = catalogs.find((c) => c.id === r.id);
       const items = catalog ? list.filter((p) => catalogOf(p) === catalog.id) : [];
       $app.innerHTML = catalogNavHTML(catalogs, r.id) + (catalog
-        ? catalogPageHTML(catalog, items)
+        ? catalogPageHTML(catalog, items, { filters, catalogs })
         : '<p class="msg">Catálogo no encontrado. <a href="#/">Ir al catálogo</a></p>');
+      if (catalog) bindFilters({ catalogs, route: r.name });
     } else if (r.name === "detail") await showDetail(r.id);
     else if (r.name === "admin") await showAdmin();
     else $app.innerHTML = '<p class="msg">Página no encontrada. <a href="#/">Ir al catálogo</a></p>';
@@ -54,6 +57,58 @@ async function render() {
     const msg = describeError(e);
     $app.innerHTML = `<p class="msg error">${h(msg)}</p>`;
   }
+}
+
+/* RF-14: eventos de la barra y el panel de filtros. Filtrar usa la caché. */
+function bindFilters({ catalogs, route }) {
+  const bar = document.getElementById("filtersBar");
+  const dialog = document.getElementById("filters");
+  if (!bar || !dialog) return;
+
+  const qInput = document.getElementById("filterQ");
+  const catalogSelect = document.getElementById("filterCatalog");
+
+  bar.addEventListener("submit", (e) => {
+    e.preventDefault();
+    filters = { ...filters, q: qInput.value };
+    render();
+  });
+
+  catalogSelect.addEventListener("change", () => {
+    const id = catalogSelect.value;
+    filters = { ...filters, catalogId: id };
+    const next = id ? `#/c/${encodeURIComponent(id)}` : "#/";
+    if (location.hash === next) render();
+    else location.hash = next;
+  });
+
+  document.getElementById("openFilters").addEventListener("click", () => dialog.showModal());
+
+  document.getElementById("clearFilters").addEventListener("click", () => {
+    document.getElementById("minPrice").value = "";
+    document.getElementById("maxPrice").value = "";
+    document.getElementById("sort").value = "recent";
+    document.getElementById("hideSold").checked = false;
+  });
+
+  document.getElementById("applyFilters").addEventListener("click", () => {
+    filters = {
+      ...filters,
+      minPrice: parseFilterNumber(document.getElementById("minPrice").value),
+      maxPrice: parseFilterNumber(document.getElementById("maxPrice").value),
+      sort: document.getElementById("sort").value,
+      hideSold: document.getElementById("hideSold").checked,
+    };
+    dialog.close();
+    render();
+  });
+
+  document.getElementById("clearFiltersEmpty").addEventListener("click", () => {
+    filters = { ...DEFAULT_FILTERS };
+    dialog.close();
+    if (route === "catalog") location.hash = "#/";
+    else render();
+  });
 }
 
 async function showDetail(id) {
@@ -308,15 +363,6 @@ async function onSave(e) {
 }
 
 /* ---------- Arranque ---------- */
-$search.addEventListener("input", () => {
-  q = $search.value;
-  if (parseRoute(location.hash).name === "list" && cache) {
-    const t = q.trim().toLowerCase();
-    const filtered = t ? cache.filter((p) => (p.name ?? "").toLowerCase().includes(t)) : cache;
-    const catalogs = catalogsCache ?? DEFAULT_CATALOGS;
-    $app.innerHTML = catalogNavHTML(catalogs, null) + homeHTML(catalogs, filtered);
-  }
-});
 window.addEventListener("hashchange", render);
 initSettings();
 authM.onAuthStateChanged(auth, (u) => {
