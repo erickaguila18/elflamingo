@@ -14,6 +14,7 @@
   - Con número válido, el enlace es `https://wa.me/<dígitos>?text=<mensaje codificado>` y se abre en pestaña nueva con `rel="noopener"`.
   - Si el producto está agotado, el mensaje y el texto del botón cambian ("Preguntar cuándo habrá").
   - El mensaje nunca incluye el precio de inversión.
+  - El mensaje usa la palabra «producto» (nunca «juguete») para servir a cualquier catálogo.
 - **RF-09 Configuración**: el visitante puede elegir tema Sistema, Claro u Oscuro desde un botón de configuración.
 - **RF-10 Resumen del panel admin**: el admin ve el total de productos (con disponibles, agotados y vendidos), la inversión total, el valor de venta total y la ganancia estimada con su margen %. Cada producto cuenta como 1 unidad (no hay campo de cantidad). El resumen solo se ve con sesión de admin; la inversión proviene de `products_private`, que solo el admin puede leer. Solo los productos con precio numérico válido y costo numérico válido entran en los cálculos de dinero; los productos sin costo registrado (o con costo inválido) no entran y se informa cuántos hay. ganancia = valor de venta − inversión; margen % = ganancia / valor de venta * 100 redondeado a 1 decimal (no se muestra si el valor de venta es 0); importes redondeados a 2 decimales. La lógica vive en el módulo puro `stats.js` (`summarize`) y los costos se leen con `listCosts()` de `store.js`. Además de la ganancia estimada total, el resumen separa la ganancia realizada (`realizedProfit`, profit de los productos `vendido`) de la ganancia por realizar (`pendingProfit`, profit de los productos `disponible` y `agotado`); `sold` cuenta los productos vendidos; `byAvailability` tiene las cubetas `disponible`, `agotado` y `vendido`, y cualquier estado distinto de `disponible` y `vendido` va a `agotado`. `investment`, `salesValue`, `profit` y `marginPct` siguen incluyendo todos los productos con precio y costo válidos.
   - Presentación (T24): el admin ve el resumen arriba del panel, bajo el título «Panel» y antes del formulario, en cuatro tarjetas «Productos» (total con «N disponibles · N agotados · N vendidos»), «Inversión total», «Valor de venta» y «Ganancia estimada» (ganancia estimada total; debajo «Realizada: X · Por realizar: Y» con `realizedProfit`/`pendingProfit` formateados con `formatPrice`; «Margen: X%» solo si `marginPct` no es null); importes con `formatPrice`; si `withoutCost > 0` se informa «N producto(s) sin costo registrado, no incluidos en los importes»; nota «Se cuenta 1 unidad por producto»; la ganancia se pinta en `--ok` si es positiva y `--bad` si es negativa; HTML por `summaryHTML` en `views.js`; todo texto dinámico por `escapeHtml`.
@@ -22,10 +23,17 @@
   - El visitante sin sesión puede leer el número pero no escribirlo.
   - Tras guardar, el botón del detalle usa el número nuevo.
 - **RF-12 Estado vendido**: el admin puede marcar un producto como vendido sin eliminarlo ni editarlo, y puede revertirlo. Disponibilidad: `disponible` | `agotado` | `vendido`.
-  - Dado un producto disponible o agotado, cuando el admin pulsa "Marcar vendido" y confirma, entonces su disponibilidad pasa a "vendido" sin modificar nombre, descripción, precios ni fotos, y el producto no se borra.
-  - Dado un producto vendido, el catálogo lo muestra con la etiqueta "Vendido" y el detalle indica "Este juguete ya fue vendido", sin botón de WhatsApp.
-  - Dado un producto vendido, el admin puede pulsar "Revertir" y vuelve a "disponible".
-  - La fecha de venta se guarda solo en products_private, nunca en products.
+
+  - Dado un producto disponible o agotado, cuando el admin pulsa «Marcar vendido» y confirma, entonces su disponibilidad pasa a «vendido» sin modificar nombre, descripción, precios ni fotos, y el producto no se borra.
+  - Dado un producto vendido, el catálogo lo muestra con la etiqueta «Vendido» y el detalle indica «Este producto ya fue vendido», sin botón de WhatsApp.
+  - Dado un producto vendido, el admin puede pulsar «Revertir» y vuelve a «disponible».
+  - La fecha de venta se guarda solo en `products_private`, nunca en `products`.
+- **RF-13 Múltiples catálogos**: cada producto pertenece a un catálogo (campo `catalogId`); cada catálogo tiene su página `#/c/<id>`; la portada `#/` muestra todos; los productos sin `catalogId` se consideran del catálogo «juguetes»; el admin puede crear catálogos nuevos y al crear un producto elige «Crear en <catálogo>».
+  - Los catálogos de fábrica (`juguetes`, `perfumes`, `herramientas`) existen siempre; los catálogos remotos con el mismo `id` los sobrescriben (nombre, icono y orden) y los nuevos se agregan.
+  - Los catálogos se ordenan por `order` y luego por `name`; se ignoran entradas inválidas.
+  - El `id` de un catálogo nuevo se genera con `slugify` + `uniqueSlug` (máximo 40 caracteres).
+  - El icono guardado se valida con `normalizeIcon`; si no es válido se usa el predeterminado `fi-rr-box`.
+  - La lógica pura vive en `catalogs.js`; la colección de Firestore es `catalogs/{id}` (lectura pública, escritura solo admin).
 
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
@@ -44,6 +52,14 @@
 - Dado un producto sin costo registrado (o con costo inválido, p. ej. NaN o texto), entonces no entra en los cálculos de dinero y se informa cuántos hay así (RF-10).
 - Dado un catálogo vacío, entonces todos los totales son 0 y el margen no se muestra (RF-10).
 - Dado el panel admin, cuando se abre, entonces bajo el título «Panel» y antes del formulario aparecen las tarjetas «Productos», «Inversión total», «Valor de venta» y «Ganancia estimada» con los totales de `summarize(list, costs)`, con productos y costos cargados en paralelo con `Promise.all([products(), store.listCosts()])`, y se recalcula al volver a ejecutar `showAdmin` tras guardar o borrar (RF-10).
+- Dado un producto vendido, entonces la galería lo marca con «Vendido», el detalle dice «Este producto ya fue vendido» y no muestra botón de WhatsApp (RF-12).
+- Dado un enlace `#/c/<id>` con un catálogo inexistente, entonces se muestra «Catálogo no encontrado» (RF-13).
+- Dados los catálogos de fábrica, cuando el admin crea uno nuevo, entonces `juguetes`, `perfumes` y `herramientas` siguen existiendo (RF-13).
+- Dado un catálogo con un icono inválido, cuando se guarda, entonces se usa el icono predeterminado `fi-rr-box` (RF-13).
+- Dado un producto sin `catalogId`, entonces pertenece al catálogo «juguetes» y la portada `#/` sigue mostrando todos los productos (RF-13).
+- Dada la portada `#/`, entonces muestra la barra «Todos» + un enlace por catálogo, la sección «Catálogos» con el conteo «N productos» y la sección «Todos los productos» con el grid (RF-13).
+- Dada la página `#/c/<id>`, entonces el enlace del catálogo queda activo (`aria-current`) y se muestran su nombre, conteo y productos; el detalle ofrece «Volver a <nombre>» (RF-13).
+- Dado el panel admin, entonces hay un botón «Crear en <catálogo>» por catálogo, un selector de catálogo en el formulario y una tarjeta «Nuevo catálogo» para crear o editar nombre e icono sin borrar catálogos (RF-13).
 
 ## Fuera de alcance (v1)
-Carrito, pagos, múltiples admins, categorías, paginación.
+Carrito, pagos, múltiples admins, paginación.

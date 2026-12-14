@@ -16,15 +16,15 @@ export function normalizeWhatsapp(input) {
 }
 
 /* Mensaje prellenado:
- * disponible → Hola, me interesa el juguete "NOMBRE" (PRECIO). ¿Me das más información?
- * agotado    → Hola, vi el juguete "NOMBRE" y aparece agotado. ¿Cuándo vuelve a estar disponible?
+ * disponible → Hola, me interesa el producto "NOMBRE" (PRECIO). ¿Me das más información?
+ * agotado    → Hola, vi el producto "NOMBRE" y aparece agotado. ¿Cuándo vuelve a estar disponible?
  * En ambos casos agrega un salto de línea y pageUrl al final si existe. */
 export function buildMessage(product, { pageUrl = "", priceText = "" } = {}) {
   const name = String(product?.name ?? "");
   const precio = String(priceText ?? "");
   let msg = product?.availability === "disponible"
-    ? `Hola, me interesa el juguete "${name}" (${precio}). ¿Me das más información?`
-    : `Hola, vi el juguete "${name}" y aparece agotado. ¿Cuándo vuelve a estar disponible?`;
+    ? `Hola, me interesa el producto "${name}" (${precio}). ¿Me das más información?`
+    : `Hola, vi el producto "${name}" y aparece agotado. ¿Cuándo vuelve a estar disponible?`;
   if (pageUrl) msg += `\n${pageUrl}`;
   return msg;
 }

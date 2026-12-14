@@ -1,8 +1,59 @@
 import { escapeHtml as h, formatPrice, availabilityLabel } from "./format.js";
 import { APP } from "./config.js";
 import { contactUrl } from "./contact.js";
+import { catalogOf, normalizeIcon } from "./catalogs.js";
 
 const money = (n) => formatPrice(n, APP);
+
+/* Barra de catálogos (RF-13): «Todos» + un enlace por catálogo. */
+export function catalogNavHTML(catalogs, activeId = null) {
+  const list = Array.isArray(catalogs) ? catalogs : [];
+  const active = !activeId;
+  return `<nav class="catalog-nav" aria-label="Catálogos">
+    <a class="catalog-link${active ? " active" : ""}" href="#/"${active ? ' aria-current="page"' : ""}>Todos</a>
+    ${list.map((c) => {
+      const current = activeId === c.id;
+      return `<a class="catalog-link${current ? " active" : ""}" href="#/c/${encodeURIComponent(c.id)}"${current ? ' aria-current="page"' : ""}><i class="fi ${h(normalizeIcon(c.icon))}" aria-hidden="true"></i>${h(c.name)}</a>`;
+    }).join("")}
+  </nav>`;
+}
+
+/* Portada (RF-13): tarjetas de catálogos con su conteo + todos los productos. */
+export function homeHTML(catalogs, products = []) {
+  const list = Array.isArray(catalogs) ? catalogs : [];
+  const items = Array.isArray(products) ? products : [];
+  const cards = list.map((c) => {
+    const count = items.filter((p) => catalogOf(p) === c.id).length;
+    return `<a class="catalog-card" href="#/c/${encodeURIComponent(c.id)}">
+      <i class="fi ${h(normalizeIcon(c.icon))}" aria-hidden="true"></i>
+      <h3>${h(c.name)}</h3>
+      <p>${h(String(count))} productos</p>
+    </a>`;
+  }).join("");
+  return `<section class="catalog-section" aria-labelledby="catalogsTitle">
+    <h2 id="catalogsTitle">Catálogos</h2>
+    <div class="catalog-grid">${cards}</div>
+  </section>
+  <section class="catalog-section" aria-labelledby="allProductsTitle">
+    <h2 id="allProductsTitle">Todos los productos</h2>
+    ${listHTML(items)}
+  </section>`;
+}
+
+/* Página de un catálogo (RF-13): nombre, conteo y grid. */
+export function catalogPageHTML(catalog, products = []) {
+  const items = Array.isArray(products) ? products : [];
+  const name = catalog?.name ?? "";
+  const body = items.length
+    ? listHTML(items)
+    : '<p class="msg">Aún no hay productos en este catálogo.</p>';
+  return `<section class="catalog-page" aria-labelledby="catalogTitle">
+    <h1 id="catalogTitle">${h(name)}</h1>
+    <p class="catalog-count">${h(String(items.length))} productos</p>
+    ${body}
+  </section>`;
+}
+
 
 export function listHTML(products, q = "") {
   const t = q.trim().toLowerCase();
@@ -17,13 +68,15 @@ export function listHTML(products, q = "") {
     </a>`).join("")}</section>`;
 }
 
-export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp } = {}) {
+export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog = null } = {}) {
   const photos = p.photos?.length ? p.photos : [p.thumb];
   // RF-12: vendido → sin botón de WhatsApp; el resto de estados siguen igual.
   const sold = p.availability === "vendido";
   const wa = sold ? "" : contactUrl(whatsapp, p, { pageUrl, priceText: money(p.price) });
   const waLabel = p.availability === "disponible" ? "Preguntar por WhatsApp" : "Preguntar cuándo habrá";
-  return `<a href="#/" class="adm">Volver al catálogo</a>
+  const backHref = catalog ? `#/c/${encodeURIComponent(catalog.id)}` : "#/";
+  const backLabel = catalog ? `Volver a ${h(catalog.name)}` : "Volver al catálogo";
+  return `<a href="${h(backHref)}" class="adm">${backLabel}</a>
   <article class="detail" style="margin-top:1rem">
     <div>
       <div class="main-ph"><img id="mainPh" src="${h(photos[0])}" alt="${h(p.name)}"></div>

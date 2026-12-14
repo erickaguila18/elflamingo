@@ -48,3 +48,15 @@ test("data no incluye cost (precio de inversión fuera de products)", () => {
   assert.deepEqual(Object.keys(r.data).sort(), ["availability", "description", "name", "price"]);
   assert.deepEqual(Object.keys(r).sort(), ["cost", "data"]);
 });
+
+test("incluye catalogId cuando viene en los campos", () => {
+  const r = buildProduct({ ...fields, catalogId: "  perfumes  " });
+  assert.equal(r.data.catalogId, "perfumes");
+  assert.deepEqual(Object.keys(r.data).sort(), ["availability", "catalogId", "description", "name", "price"]);
+});
+
+test("acepta catalogId como segundo argumento y no incluye vacíos", () => {
+  assert.equal(buildProduct(fields, "herramientas").data.catalogId, "herramientas");
+  assert.ok(!("catalogId" in buildProduct({ ...fields, catalogId: "   " }).data));
+  assert.ok(!("catalogId" in buildProduct({ ...fields, catalogId: "" }).data));
+});

@@ -7,5 +7,7 @@ test("escapeHtml neutraliza etiquetas", () => assert.equal(escapeHtml('<img oner
 test("availabilityLabel", () => {
   assert.equal(availabilityLabel("disponible"), "Disponible");
   assert.equal(availabilityLabel("agotado"), "Agotado");
+  assert.equal(availabilityLabel("vendido"), "Vendido");
+  assert.equal(availabilityLabel("otro"), "Agotado");
 });
 test("availabilityLabel vendido → Vendido", () => assert.equal(availabilityLabel("vendido"), "Vendido"));

@@ -26,5 +26,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAdmin();
     }
+
+    // Catálogos públicos (RF-13): cualquiera lee, solo el admin escribe
+    match /catalogs/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
   }
 }

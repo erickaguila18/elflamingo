@@ -54,14 +54,14 @@ const PRODUCT = { id: "p1", name: "Osito", price: 100, availability: "disponible
 test("buildMessage disponible", () => {
   assert.equal(
     buildMessage(PRODUCT, { pageUrl: "https://x.test/#/producto/p1", priceText: "$100.00" }),
-    'Hola, me interesa el juguete "Osito" ($100.00). ¿Me das más información?\nhttps://x.test/#/producto/p1'
+    'Hola, me interesa el producto "Osito" ($100.00). ¿Me das más información?\nhttps://x.test/#/producto/p1'
   );
 });
 
 test("buildMessage agotado", () => {
   assert.equal(
     buildMessage({ ...PRODUCT, availability: "agotado" }, { pageUrl: "https://x.test/#/producto/p1", priceText: "$100.00" }),
-    'Hola, vi el juguete "Osito" y aparece agotado. ¿Cuándo vuelve a estar disponible?\nhttps://x.test/#/producto/p1'
+    'Hola, vi el producto "Osito" y aparece agotado. ¿Cuándo vuelve a estar disponible?\nhttps://x.test/#/producto/p1'
   );
 });
 
@@ -86,7 +86,7 @@ test("contactUrl enlace wa.me con mensaje codificado", () => {
   assert.ok(!url.includes(" "));
   assert.equal(
     decodeURIComponent(url.slice(url.indexOf("?text=") + 6)),
-    'Hola, me interesa el juguete "Osito" ($100.00). ¿Me das más información?\nhttps://x.test/#/producto/p1'
+    'Hola, me interesa el producto "Osito" ($100.00). ¿Me das más información?\nhttps://x.test/#/producto/p1'
   );
 });
 
@@ -128,7 +128,7 @@ test("contactUrl el mensaje y la URL no contienen el costo aunque el producto tr
 test("contactUrl producto agotado usa mensaje y cambia texto", () => {
   const url = contactUrl(WA_NUMBER, { ...PRODUCT, availability: "agotado" }, { pageUrl: "https://x.test", priceText: "$100.00" });
   const msg = decodeURIComponent(url.slice(url.indexOf("?text=") + 6));
-  assert.ok(msg.startsWith('Hola, vi el juguete "Osito" y aparece agotado.'));
+  assert.ok(msg.startsWith('Hola, vi el producto "Osito" y aparece agotado.'));
 });
 
 /* ---------- resolveWhatsapp (RF-11) ---------- */

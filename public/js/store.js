@@ -1,5 +1,6 @@
 // Modelo: products/{id} (+ /photos/{n}) público · products_private/{id} {cost} solo admin
 import { db, fsM } from "./firebase.js";
+import { soldUpdate, availableUpdate } from "./sale.js";
 const { collection, doc, getDocs, getDoc, setDoc, writeBatch, query, orderBy, serverTimestamp, deleteField } = fsM;
 
 export async function listProducts() {
@@ -34,6 +35,23 @@ export async function getContact() {
 // RF-11: guarda el número normalizado (solo admin por reglas de Firestore).
 export async function saveContact(number) {
   await setDoc(doc(db, "site", "contact"), { whatsapp: number, updatedAt: serverTimestamp() });
+}
+
+// RF-13: catálogos públicos en la colección catalogs; devuelve [{id, ...datos}].
+export async function listCatalogs() {
+  const snap = await getDocs(collection(db, "catalogs"));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+// RF-13: crea o actualiza un catálogo (solo admin por reglas de Firestore).
+export async function saveCatalog({ id, name, icon, order }) {
+  const ref = id ? doc(db, "catalogs", id) : doc(collection(db, "catalogs"));
+  const data = {};
+  if (name !== undefined) data.name = name;
+  if (icon !== undefined) data.icon = icon;
+  if (order !== undefined) data.order = order;
+  await setDoc(ref, data, { merge: true });
+  return ref.id;
 }
 
 export async function saveProduct({ id, data, cost, photos, thumb }) {

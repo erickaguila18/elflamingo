@@ -20,6 +20,9 @@ export function validateProduct(p, photoCount) {
   if (!(p.price > 0) || p.price > 10_000_000) errors.price = "Escribe un precio al público mayor a 0.";
   if (!(p.cost >= 0) || !Number.isFinite(p.cost)) errors.cost = "Escribe el precio de inversión (0 o más).";
   if (!AVAILABILITY.includes(p.availability)) errors.availability = "Elige una disponibilidad.";
+  if (p.catalogId !== undefined && p.catalogId !== null && (typeof p.catalogId !== "string" || !/^[a-z0-9-]{1,40}$/.test(p.catalogId))) {
+    errors.catalogId = "Elige un catálogo.";
+  }
   if (photoCount < MIN_PHOTOS) errors.photos = "Agrega al menos 1 fotografía.";
   if (photoCount > MAX_PHOTOS) errors.photos = "El máximo es 4 fotografías.";
   return { valid: Object.keys(errors).length === 0, errors };
