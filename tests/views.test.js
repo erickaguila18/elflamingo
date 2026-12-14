@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML } from "../public/js/views.js";
+import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML } from "../public/js/views.js";
 import { summarize } from "../public/js/stats.js";
 import { formatPrice, escapeHtml } from "../public/js/format.js";
 import { APP } from "../public/js/config.js";
+import { DEFAULT_FILTERS } from "../public/js/filters.js";
 
 const money = (n) => escapeHtml(formatPrice(n, APP));
 
@@ -262,4 +263,73 @@ test("detailHTML sin catálogo vuelve a la portada", () => {
   const html = detailHTML(WA_PRODUCT, {});
   assert.ok(html.includes('href="#/"'), "enlace a la portada");
   assert.ok(html.includes("Volver al catálogo"), "texto genérico");
+});
+
+/* ---------- barra y panel de filtros (RF-14) ---------- */
+
+test("searchBarHTML muestra Todos, los catálogos y el campo de búsqueda", () => {
+  const html = searchBarHTML(CATALOGS, { ...DEFAULT_FILTERS, q: "osito" });
+  assert.ok(html.includes('id="filtersBar"'), "formulario de filtros");
+  assert.ok(html.includes(">Todos</option>"), "opción Todos");
+  assert.ok(html.includes(">Juguetes</option>"), "opción Juguetes");
+  assert.ok(html.includes(">Perfumes</option>"), "opción Perfumes");
+  assert.ok(html.includes('value="osito"'), "texto de búsqueda conservado");
+  assert.ok(html.includes('type="submit"'), "botón de buscar");
+  assert.ok(html.includes('id="openFilters"'), "botón Filtros");
+  assert.ok(!html.includes("filter-count"), "sin filtros activos no hay contador");
+});
+
+test("searchBarHTML marca el catálogo seleccionado", () => {
+  const html = searchBarHTML(CATALOGS, { ...DEFAULT_FILTERS, catalogId: "perfumes" });
+  assert.match(html, /<option value="perfumes" selected>Perfumes<\/option>/);
+  assert.ok(!/<option value="juguetes" selected>/.test(html), "solo uno seleccionado");
+});
+
+test("searchBarHTML muestra el contador de filtros activos sin contar el texto", () => {
+  const html = searchBarHTML(CATALOGS, {
+    ...DEFAULT_FILTERS,
+    q: "osito",
+    catalogId: "perfumes",
+    minPrice: 10,
+    sort: "price-asc",
+    hideSold: true,
+  });
+  assert.match(html, /class="filter-count"[^>]*>4<\/span>/, "catálogo + mínimo + orden + ocultar = 4");
+});
+
+test("searchBarHTML escapa el texto de búsqueda y los nombres", () => {
+  const html = searchBarHTML(
+    [{ id: "x", name: '<b>Cat</b>' }],
+    { ...DEFAULT_FILTERS, q: '"<script>alert(1)</script>' }
+  );
+  assert.ok(html.includes("&lt;b&gt;Cat&lt;/b&gt;"), "nombre de catálogo escapado");
+  assert.ok(!html.includes("<b>Cat</b>"), "sin HTML del catálogo");
+  assert.ok(!html.includes("<script>"), "sin script en la búsqueda");
+});
+
+test("filterDialogHTML contiene los campos, el orden y las acciones", () => {
+  const html = filterDialogHTML({
+    ...DEFAULT_FILTERS,
+    minPrice: 50,
+    maxPrice: 1250.5,
+    sort: "price-desc",
+    hideSold: true,
+  });
+  assert.ok(html.includes('<dialog id="filters"'), "dialog#filters");
+  assert.ok(html.includes('<label for="minPrice">Precio mínimo</label>'), "etiqueta precio mínimo");
+  assert.ok(html.includes('<label for="maxPrice">Precio máximo</label>'), "etiqueta precio máximo");
+  assert.match(html, /id="minPrice"[^>]*value="50"/);
+  assert.match(html, /id="maxPrice"[^>]*value="1250.5"/);
+  assert.match(html, /<option value="price-desc" selected>Precio: mayor a menor<\/option>/);
+  assert.match(html, /id="hideSold"[^>]*checked/);
+  assert.ok(html.includes(">Limpiar</button>"), "botón Limpiar");
+  assert.ok(html.includes(">Aplicar</button>"), "botón Aplicar");
+});
+
+test("filterDialogHTML por defecto: precios vacíos, orden reciente y sin ocultar vendidos", () => {
+  const html = filterDialogHTML(DEFAULT_FILTERS);
+  assert.match(html, /id="minPrice"[^>]*value=""/);
+  assert.match(html, /id="maxPrice"[^>]*value=""/);
+  assert.match(html, /<option value="recent" selected>Más recientes<\/option>/);
+  assert.ok(!/id="hideSold"[^>]*checked/.test(html), "checkbox sin marcar");
 });

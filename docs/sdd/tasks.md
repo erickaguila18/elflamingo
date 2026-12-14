@@ -42,3 +42,5 @@
 - [x] T43 ADR 0005 (modelo de una colección `products` con `catalogId`) y textos «producto» en mensajes y vistas (RF-08, RF-12, RF-13)
 - [x] T44 Vistas públicas de catálogos: `catalogNavHTML`, `homeHTML`, `catalogPageHTML`, enlace de vuelta en el detalle y rutas `#/` / `#/c/<id>` (RF-13)
 - [x] T45 Panel admin: botones «Crear en <catálogo>», selector de catálogo en el formulario, nombre del catálogo en la lista, tarjeta «Nuevo catálogo» y edición de nombre/icono sin borrar (RF-13)
+- [x] T46 `filters.js` con pruebas (`DEFAULT_FILTERS`, `parseFilterNumber`, `filterProducts`, `activeFilterCount`) (RF-14)
+- [x] T47 Barra y panel de filtros en `views.js` + `index.html` / `app.js` (RF-14)

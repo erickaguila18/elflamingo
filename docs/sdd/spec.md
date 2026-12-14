@@ -34,6 +34,15 @@
   - El `id` de un catálogo nuevo se genera con `slugify` + `uniqueSlug` (máximo 40 caracteres).
   - El icono guardado se valida con `normalizeIcon`; si no es válido se usa el predeterminado `fi-rr-box`.
   - La lógica pura vive en `catalogs.js`; la colección de Firestore es `catalogs/{id}` (lectura pública, escritura solo admin).
+- **RF-14 Filtros**: la portada y las páginas de catálogo muestran una barra de búsqueda con filtro por tipo de producto y un panel de filtros avanzados.
+  - La búsqueda por texto ignora mayúsculas y acentos, y busca coincidencias en el nombre y en la descripción.
+  - El filtro de tipo ofrece «Todos» o un catálogo; en una página de catálogo aparece ese catálogo seleccionado y cambiarlo navega a `#/c/<id>` o a `#/` para «Todos».
+  - El precio acepta mínimo, máximo o ambos; un campo vacío significa sin límite y los extremos son inclusivos.
+  - El orden puede ser por más recientes (`recent`), precio ascendente (`price-asc`), precio descendente (`price-desc`) o nombre (`name`), con la colación «es».
+  - La casilla «Ocultar vendidos» excluye los productos con disponibilidad `vendido`.
+  - El botón «Filtros» muestra cuántos filtros hay activos (catálogo, precio mínimo, precio máximo, orden distinto de «recent» y «Ocultar vendidos»); el texto de búsqueda no cuenta.
+  - Si no hay resultados, se muestra un mensaje y el botón «Limpiar filtros».
+  - Filtrar es en el cliente: no se vuelve a leer Firestore y el estado de los filtros se conserva en memoria al navegar.
 
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
@@ -60,6 +69,13 @@
 - Dada la portada `#/`, entonces muestra la barra «Todos» + un enlace por catálogo, la sección «Catálogos» con el conteo «N productos» y la sección «Todos los productos» con el grid (RF-13).
 - Dada la página `#/c/<id>`, entonces el enlace del catálogo queda activo (`aria-current`) y se muestran su nombre, conteo y productos; el detalle ofrece «Volver a <nombre>» (RF-13).
 - Dado el panel admin, entonces hay un botón «Crear en <catálogo>» por catálogo, un selector de catálogo en el formulario y una tarjeta «Nuevo catálogo» para crear o editar nombre e icono sin borrar catálogos (RF-13).
+- Dado un texto de búsqueda con mayúsculas o sin acentos (p. ej. «CAFE»), entonces coincide con productos cuyo nombre o descripción contenga «Café» o «café» (RF-14).
+- Dado solo un precio mínimo, solo un máximo o ambos, entonces se incluyen los productos cuyo precio cae dentro del rango (extremos inclusivos); un rango invertido no devuelve productos y un campo vacío no limita (RF-14).
+- Dado el filtro de tipo, entonces «Todos» no filtra y un catálogo incluye los productos de ese catálogo, incluidos los que no tienen `catalogId` cuando es «juguetes» (RF-14).
+- Dado «Ocultar vendidos», entonces se excluyen los productos con disponibilidad `vendido` (RF-14).
+- Dado un orden, entonces «recent» conserva el orden recibido y «price-asc», «price-desc» y «name» ordenan según el precio o el nombre en «es» (RF-14).
+- Dado el botón «Filtros», entonces muestra el número de filtros activos sin contar el texto de búsqueda; sin filtros activos no muestra contador (RF-14).
+- Dado que ningún producto coincide, entonces se muestra un mensaje y el botón «Limpiar filtros» (RF-14).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins, paginación.
