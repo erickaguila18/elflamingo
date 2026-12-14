@@ -1,91 +1,265 @@
-import test, { mock } from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
+import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML } from "../public/js/views.js";
+import { summarize } from "../public/js/stats.js";
+import { formatPrice, escapeHtml } from "../public/js/format.js";
+import { APP } from "../public/js/config.js";
 
-// Mockea firebase.js antes de importar store.js (sin red ni SDK).
-const TS = "__SERVER_TIMESTAMP__"; // centinela de serverTimestamp()
-const DEL = "__DELETE_FIELD__"; // centinela de deleteField()
+const money = (n) => escapeHtml(formatPrice(n, APP));
 
-let calls = [];
-const fakeBatch = () => ({
-  update: (...a) => calls.push(["update", ...a]),
-  set: (...a) => calls.push(["set", ...a]),
-  delete: (...a) => calls.push(["delete", ...a]),
-  commit: async () => { calls.push(["commit"]); },
+// Criterio de aceptación RF-10 (spec): ejemplo A + B
+const A = { id: "a", price: 100, availability: "disponible" }; // costo 60
+const B = { id: "b", price: 200, availability: "agotado" }; // costo 150
+const COSTS = { a: 60, b: 150 };
+
+// 2 productos, inversión 210, valor de venta 300, ganancia 90, margen 30% (RF-10)
+const summaryAB = () => summarize([A, B], COSTS);
+
+test("aparecen los cuatro títulos", () => {
+  const html = summaryHTML(summaryAB());
+  for (const title of ["Productos", "Inversión total", "Valor de venta", "Ganancia estimada"]) {
+    assert.ok(html.includes(title), `falta el título «${title}»`);
+  }
 });
 
-const firestoreStub = {
-  collection: (_db, ...segs) => ({ path: segs.filter((s) => typeof s === "string").join("/") }),
-  doc: (_db, ...segs) => ({ path: segs.filter((s) => typeof s === "string").join("/") }),
-  getDocs: async () => ({ docs: [], forEach: () => {} }),
-  getDoc: async () => ({ exists: () => false, data: () => ({}) }),
-  setDoc: async () => {},
-  writeBatch: () => fakeBatch(),
-  query: (x) => x,
-  orderBy: (...a) => a,
-  serverTimestamp: () => TS,
-  deleteField: () => DEL,
-};
-
-await mock.module(new URL("../public/js/firebase.js", import.meta.url).href, {
-  exports: {
-    db: { __fake: "db" },
-    fsM: firestoreStub,
-    ...firestoreStub,
-  },
+test("los importes formateados del ejemplo A + B de la spec", () => {
+  const html = summaryHTML(summaryAB());
+  assert.ok(html.includes(money(210)), `inversión total formateada ${money(210)}`);
+  assert.ok(html.includes(money(300)), `valor de venta formateada ${money(300)}`);
+  assert.ok(html.includes(money(90)), `ganancia estimada formateada ${money(90)}`);
+  assert.ok(html.includes("Margen: 30%"), "margen 30%");
 });
 
-const store = await import("../public/js/store.js");
-
-const FORBIDDEN = ["name", "description", "price", "thumb", "photos", "photoCount", "createdAt", "cost"];
-
-function reset() { calls = []; }
-
-test("markSold: batch atómico; products solo availability+updatedAt; soldAt en products_private con merge", async () => {
-  reset();
-  await store.markSold("p1");
-
-  const updates = calls.filter((c) => c[0] === "update");
-  const sets = calls.filter((c) => c[0] === "set");
-  assert.equal(updates.length, 1, "un solo batch.update");
-  assert.equal(sets.length, 1, "un solo batch.set");
-  assert.equal(calls.filter((c) => c[0] === "delete").length, 0, "no borra nada");
-
-  const [, ref, payload] = updates[0];
-  assert.equal(ref.path, "products/p1", "actualiza products/{id}");
-  assert.deepEqual(payload, { availability: "vendido", updatedAt: TS });
-  for (const k of FORBIDDEN) assert.ok(!(k in payload), `no toca ${k}`);
-
-  const [, privRef, privPayload, options] = sets[0];
-  assert.equal(privRef.path, "products_private/p1", "escribe products_private/{id}");
-  assert.deepEqual(privPayload, { soldAt: TS }, "fecha de venta con serverTimestamp");
-  assert.deepEqual(options, { merge: true }, "merge: true");
-  assert.ok(!("soldAt" in payload), "soldAt nunca en products");
-  for (const k of FORBIDDEN) assert.ok(!(k in privPayload), `no toca ${k}`);
-
-  assert.equal(calls.filter((c) => c[0] === "commit").length, 1, "un solo commit");
-  assert.ok(calls.at(-1)[0] === "commit", "commit al final");
+test("Productos muestra el total con N disponibles · N agotados · N vendidos", () => {
+  const html = summaryHTML(summaryAB());
+  assert.ok(html.includes("1 disponibles · 1 agotados · 0 vendidos"), "1 disponibles · 1 agotados · 0 vendidos");
 });
 
-test("markAvailable: vuelve a disponible y limpia soldAt con deleteField() usando merge", async () => {
-  reset();
-  await store.markAvailable("p1");
+/* ---------- ganancia realizada vs por realizar (RF-10 + RF-12) ---------- */
 
-  const updates = calls.filter((c) => c[0] === "update");
-  const sets = calls.filter((c) => c[0] === "set");
-  assert.equal(updates.length, 1);
-  assert.equal(sets.length, 1);
-  assert.equal(calls.filter((c) => c[0] === "delete").length, 0, "no borra el producto");
+// A disponible 100/60 + B vendido 200/150 → total 90, realizada 50, por realizar 40, 1 vendido
+const summarySold = () => summarize([A, { id: "b", price: 200, availability: "vendido" }], COSTS);
 
-  const [, ref, payload] = updates[0];
-  assert.equal(ref.path, "products/p1");
-  assert.deepEqual(payload, { availability: "disponible", updatedAt: TS });
-  for (const k of FORBIDDEN) assert.ok(!(k in payload), `no toca ${k}`);
+test("ganancia estimada total + debajo 'Realizada: X · Por realizar: Y'", () => {
+  const html = summaryHTML(summarySold());
+  assert.ok(html.includes(money(90)), `ganancia estimada total formateada ${money(90)}`);
+  assert.ok(
+    html.includes(`Realizada: ${money(50)} · Por realizar: ${money(40)}`),
+    "línea Realizada/Por realizar con importes formateados"
+  );
+  assert.ok(html.includes("Margen: 30%"), "el margen sigue apareciendo");
+});
 
-  const [, privRef, privPayload, options] = sets[0];
-  assert.equal(privRef.path, "products_private/p1");
-  assert.deepEqual(privPayload, { soldAt: DEL }, "soldAt: deleteField()");
-  assert.deepEqual(options, { merge: true }, "merge: true");
-  assert.ok(!("soldAt" in payload), "soldAt nunca en products");
+test("la línea de ganancia sale también sin vendidos (realizada 0, todo por realizar)", () => {
+  const html = summaryHTML(summaryAB()); // sin vendidos: realizada 0, por realizar 90
+  assert.ok(html.includes(`Realizada: ${money(0)} · Por realizar: ${money(90)}`));
+});
 
-  assert.equal(calls.filter((c) => c[0] === "commit").length, 1);
+test("Productos cuenta los vendidos", () => {
+  const html = summaryHTML(summarySold());
+  assert.ok(html.includes("1 disponibles · 0 agotados · 1 vendidos"), "1 disponibles · 0 agotados · 1 vendidos");
+});
+
+test("la línea de 'sin costo' solo aparece cuando withoutCost > 0", () => {
+  const complete = summaryHTML(summaryAB());
+  assert.ok(!complete.includes("sin costo registrado"), "no aparece con todos los costos registrados");
+
+  const missing = summaryHTML(summarize([A, B], { a: 60 })); // B sin costo en products_private
+  assert.ok(
+    missing.includes("1 producto(s) sin costo registrado, no incluidos en los importes"),
+    "informa 1 producto sin costo"
+  );
+
+  const invalid = summaryHTML(summarize([A, B], { a: 60, b: "abc" })); // costo inválido
+  assert.ok(invalid.includes("1 producto(s) sin costo registrado"), "el costo inválido también cuenta");
+});
+
+test("no aparece 'Margen' cuando marginPct es null", () => {
+  // catálogo vacío → valor de venta 0 → marginPct null (RF-10)
+  const empty = summaryHTML(summarize([], {}));
+  assert.ok(!empty.includes("Margen"), "catálogo vacío no muestra margen");
+
+  // sin costo válido → valor de venta 0 → marginPct null
+  const noCost = summaryHTML(summarize([A], {}));
+  assert.ok(!noCost.includes("Margen"), "sin costo no muestra margen");
+});
+
+test("nota pequeña 'Se cuenta 1 unidad por producto'", () => {
+  const html = summaryHTML(summaryAB());
+  assert.ok(html.includes("Se cuenta 1 unidad por producto"));
+});
+
+test("ganancia en clase ok si es positiva y bad si es negativa", () => {
+  const positive = summaryHTML(summaryAB()); // ganancia 90
+  assert.match(positive, /summary-value ok[^"]*"[^>]*>[^<]*<\/p>/);
+  const negative = summaryHTML(summarize([A], { a: 500 })); // ganancia -400
+  assert.ok(negative.includes("summary-value bad"), "ganancia negativa en bad");
+});
+
+/* ---------- detailHTML · botón de WhatsApp (RF-08) ---------- */
+
+const WA_PRODUCT = { id: "p1", name: "Osito", description: "Suave", price: 100, availability: "disponible", photos: ["x"], thumb: "x" };
+const WA_NUMBER = "+52 55 1234 5678";
+
+test("detailHTML sin número no hay botón de WhatsApp", () => {
+  const html = detailHTML(WA_PRODUCT, { whatsapp: "" });
+  assert.ok(!html.includes("wa.me"), "no hay enlace wa.me");
+  assert.ok(!html.includes("Preguntar por WhatsApp"), "no hay botón disponible");
+  assert.ok(!html.includes("Preguntar cuándo habrá"), "no hay botón agotado");
+});
+
+test("detailHTML sin número válido no hay botón de WhatsApp", () => {
+  const html = detailHTML(WA_PRODUCT, { whatsapp: "no-es-un-numero" });
+  assert.ok(!html.includes("wa.me"));
+  assert.ok(!html.includes("Preguntar"));
+});
+
+test("detailHTML con número hay enlace wa.me en pestaña nueva con rel=noopener", () => {
+  const html = detailHTML(WA_PRODUCT, { whatsapp: WA_NUMBER, pageUrl: "https://x.test/#/producto/p1" });
+  assert.ok(html.includes("https://wa.me/525512345678?text="), "enlace wa.me con dígitos y mensaje codificado");
+  assert.ok(html.includes('target="_blank"'), "target=_blank");
+  assert.ok(html.includes('rel="noopener"'), "rel=noopener");
+  assert.ok(html.includes("Preguntar por WhatsApp"), "texto del botón disponible");
+  assert.ok(!html.includes("Preguntar cuándo habrá"));
+});
+
+test("detailHTML producto agotado muestra 'Preguntar cuándo habrá'", () => {
+  const html = detailHTML({ ...WA_PRODUCT, availability: "agotado" }, { whatsapp: WA_NUMBER });
+  assert.ok(html.includes("Preguntar cuándo habrá"), "texto del botón agotado");
+  assert.ok(!html.includes("Preguntar por WhatsApp"));
+  assert.ok(html.includes("https://wa.me/525512345678?text="));
+});
+
+test("detailHTML el nombre con <script> aparece escapado", () => {
+  const html = detailHTML({ ...WA_PRODUCT, name: "<script>alert(1)</script>" }, { whatsapp: WA_NUMBER });
+  assert.ok(!html.includes("<script>"), "no hay etiqueta script sin escapar");
+  assert.ok(html.includes("&lt;script&gt;"), "nombre escapado con escapeHtml");
+  assert.ok(!html.includes(encodeURIComponent("<script>alert(1)</script>") + '"'), "el enlace no inyecta HTML");
+});
+
+test("detailHTML no incluye el precio de inversión en el mensaje de WhatsApp", () => {
+  const html = detailHTML({ ...WA_PRODUCT, cost: 424242 }, { whatsapp: WA_NUMBER, pageUrl: "https://x.test" });
+  assert.ok(!html.includes("424242"));
+  assert.ok(!html.includes(encodeURIComponent("424242")));
+});
+
+/* ---------- estado vendido (RF-12) ---------- */
+
+const SOLD = { id: "p1", name: "Osito", description: "Suave", price: 100, availability: "vendido", photos: ["x"], thumb: "x" };
+
+test("listHTML producto vendido muestra etiqueta 'Vendido'", () => {
+  const html = listHTML([SOLD]);
+  assert.ok(html.includes('<span class="tag">Vendido</span>'), "etiqueta Vendido");
+});
+
+test("listHTML la etiqueta aparece para cualquier estado distinto de 'disponible'", () => {
+  const tag = (a) => listHTML([{ ...SOLD, availability: a }]);
+  assert.ok(tag("agotado").includes('<span class="tag">Agotado</span>'), "agotado → Agotado");
+  assert.ok(tag("vendido").includes('<span class="tag">Vendido</span>'), "vendido → Vendido");
+  assert.ok(!tag("disponible").includes('class="tag"'), "disponible → sin etiqueta");
+});
+
+test("detailHTML producto vendido muestra 'Este producto ya fue vendido.'", () => {
+  const html = detailHTML(SOLD, { whatsapp: WA_NUMBER });
+  assert.ok(html.includes("Este producto ya fue vendido."), "mensaje de vendido");
+  assert.ok(!html.includes("Este juguete"), "no usa 'juguete'");
+});
+
+test("detailHTML producto vendido NO muestra botón de WhatsApp aunque haya número", () => {
+  const html = detailHTML(SOLD, { whatsapp: WA_NUMBER, pageUrl: "https://x.test/#/producto/p1" });
+  assert.ok(!html.includes("wa.me"), "no hay enlace wa.me");
+  assert.ok(!html.includes("Preguntar"), "ningún botón de WhatsApp");
+});
+
+/* ---------- catálogos públicos (RF-13) ---------- */
+
+const CATALOGS = [
+  { id: "juguetes", name: "Juguetes", icon: "fi-rr-box", order: 1 },
+  { id: "perfumes", name: "Perfumes", icon: "fi-br-star", order: 2 },
+];
+const P = (id, name, catalogId) => ({ id, name, price: 100, availability: "disponible", thumb: "x", catalogId });
+const CATALOG_PRODUCTS = [
+  P("p1", "Osito", "juguetes"),
+  P("p2", "Perfume floral", "perfumes"),
+  P("p3", "Producto viejo"), // sin catalogId → juguetes
+];
+
+test("catalogNavHTML muestra Todos y un enlace por catálogo con icono", () => {
+  const html = catalogNavHTML(CATALOGS, null);
+  assert.ok(html.includes('href="#/"'), "enlace Todos");
+  assert.ok(html.includes('href="#/c/juguetes"'), "enlace Juguetes");
+  assert.ok(html.includes('href="#/c/perfumes"'), "enlace Perfumes");
+  assert.ok(html.includes('<i class="fi fi-rr-box" aria-hidden="true"></i>'), "icono normalizado");
+  assert.ok(html.includes('<i class="fi fi-br-star" aria-hidden="true"></i>'), "icono remoto válido");
+  assert.ok(html.includes('aria-current="page"'), "Todos activo en la portada");
+});
+
+test("catalogNavHTML marca el catálogo activo con aria-current", () => {
+  const html = catalogNavHTML(CATALOGS, "perfumes");
+  assert.match(html, /class="catalog-link active" href="#\/c\/perfumes" aria-current="page"/);
+  assert.ok(!/class="catalog-link active" href="#\/c\/juguetes"/.test(html));
+  assert.ok(!/class="catalog-link active" href="#\/"[^>]*aria-current/.test(html), "Todos no está activo");
+});
+
+test("catalogNavHTML normaliza iconos inválidos y escapa nombres", () => {
+  const html = catalogNavHTML([{ id: "x", name: '<script>alert(1)</script>', icon: "invalido" }], "x");
+  assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "nombre escapado");
+  assert.ok(!html.includes("<script>"), "sin etiqueta script");
+  assert.ok(html.includes('<i class="fi fi-rr-box" aria-hidden="true"></i>'), "icono inválido → fi-rr-box");
+});
+
+test("homeHTML muestra Catálogos con conteos y Todos los productos", () => {
+  const html = homeHTML(CATALOGS, CATALOG_PRODUCTS);
+  assert.ok(html.includes("Catálogos"), "sección Catálogos");
+  assert.ok(html.includes("Todos los productos"), "sección Todos los productos");
+  assert.ok(html.includes("Juguetes"), "tarjeta Juguetes");
+  assert.ok(html.includes("Perfumes"), "tarjeta Perfumes");
+  assert.ok(html.includes("2 productos"), "juguetes cuenta el producto sin catalogId");
+  assert.ok(html.includes("1 productos"), "perfumes cuenta solo su producto");
+  for (const name of ["Osito", "Perfume floral", "Producto viejo"]) {
+    assert.ok(html.includes(name), `grid incluye ${name}`);
+  }
+});
+
+test("homeHTML escapa nombres de catálogo y producto", () => {
+  const html = homeHTML(
+    [{ id: "x", name: "<b>Cat</b>", icon: "fi-rr-box", order: 1 }],
+    [P("p1", "<script>alert(1)</script>", "x")]
+  );
+  assert.ok(html.includes("&lt;b&gt;Cat&lt;/b&gt;"), "nombre de catálogo escapado");
+  assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "nombre de producto escapado");
+  assert.ok(!html.includes("<b>Cat</b>"), "sin HTML del catálogo");
+  assert.ok(!html.includes("<script>"), "sin script del producto");
+});
+
+test("catalogPageHTML muestra nombre, conteo y grid", () => {
+  const html = catalogPageHTML(CATALOGS[1], [CATALOG_PRODUCTS[1]]);
+  assert.ok(html.includes("<h1"), "título");
+  assert.ok(html.includes("Perfumes"), "nombre del catálogo");
+  assert.ok(html.includes("1 productos"), "conteo");
+  assert.ok(html.includes("Perfume floral"), "producto en el grid");
+});
+
+test("catalogPageHTML vacío muestra el mensaje específico", () => {
+  const html = catalogPageHTML(CATALOGS[0], []);
+  assert.ok(html.includes("Aún no hay productos en este catálogo."));
+  assert.ok(!html.includes('class="grid"'), "no pinta grid vacío");
+});
+
+test("catalogPageHTML escapa el nombre del catálogo", () => {
+  const html = catalogPageHTML({ id: "x", name: '<img src=x onerror="alert(1)">' }, []);
+  assert.ok(html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"), "nombre escapado");
+  assert.ok(!html.includes("<img"), "sin etiqueta img");
+});
+
+test("detailHTML con catálogo enlaza de vuelta a #/c/<id>", () => {
+  const html = detailHTML(WA_PRODUCT, { catalog: CATALOGS[1] });
+  assert.ok(html.includes('href="#/c/perfumes"'), "enlace al catálogo");
+  assert.ok(html.includes("Volver a Perfumes"), "texto Volver a <nombre>");
+});
+
+test("detailHTML sin catálogo vuelve a la portada", () => {
+  const html = detailHTML(WA_PRODUCT, {});
+  assert.ok(html.includes('href="#/"'), "enlace a la portada");
+  assert.ok(html.includes("Volver al catálogo"), "texto genérico");
 });
