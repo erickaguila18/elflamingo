@@ -1,19 +1,50 @@
-# ADR 0005: fecha de venta (`soldAt`) en `products_private`, nunca en `products`
+import test from "node:test";
+import assert from "node:assert/strict";
+import { validateProduct, parsePrice, margin, AVAILABILITY } from "../public/js/validation.js";
 
-**Estado**: aceptada
+const ok = { name: "Bolsa tejida", description: "Hecha a mano", price: 350, cost: 150, availability: "disponible" };
 
-## Contexto
-RF-12 permite marcar un producto como vendido sin eliminarlo ni editarlo, y revertirlo. Se quiere registrar **cuándo** se vendió (`soldAt`, `serverTimestamp()`). Pero `products/{id}` tiene **lectura pública**: cualquier visitante puede leerlo. Las reglas de Firestore son **por documento, no por campo** (ver ADR 0002): si un campo vive en un documento público, es público. La regla de privacidad por diseño del proyecto (constitución 3; RF-06; `AGENTS.md`: nada sensible en `products` ni en el HTML público; precio de inversión solo en `products_private`) exige no exponer datos internos del dueño.
+test("producto válido con 1 a 4 fotos", () => {
+  for (const n of [1, 2, 3, 4]) assert.equal(validateProduct(ok, n).valid, true);
+});
+test("rechaza 0 y 5 fotografías", () => {
+  assert.ok(validateProduct(ok, 0).errors.photos);
+  assert.ok(validateProduct(ok, 5).errors.photos);
+});
+test("rechaza nombre corto, precio <= 0 y costo inválido", () => {
+  const r = validateProduct({ ...ok, name: "a", price: 0, cost: NaN }, 1);
+  assert.ok(r.errors.name && r.errors.price && r.errors.cost);
+});
+test("rechaza disponibilidad desconocida", () => {
+  assert.ok(validateProduct({ ...ok, availability: "quizá" }, 1).errors.availability);
+});
 
-## Decisión
-Guardar `soldAt` **solo** en `products_private/{id}`, la colección con lectura/escritura restringida al admin (regla `isAdmin()`, no se modifica `firestore.rules`):
-- `markSold(id)`: un `writeBatch` atómico con `batch.update(products/{id}, { availability: "vendido", updatedAt: serverTimestamp() })` + `batch.set(products_private/{id}, { soldAt: serverTimestamp() }, { merge: true })`.
-- `markAvailable(id)`: un `writeBatch` atómico con `batch.update(products/{id}, { availability: "disponible", updatedAt: serverTimestamp() })` + `batch.set(products_private/{id}, { soldAt: deleteField() }, { merge: true })`.
-- En `products` solo cambia `availability` (+ `updatedAt`); nunca `name`, `description`, `price`, `thumb` ni fotos, y el producto no se borra.
-- `merge: true` preserva `cost` y demás campos de `products_private`; `deleteField()` limpia `soldAt` al revertir sin tocar el resto.
+test("AVAILABILITY incluye disponible, agotado y vendido", () => {
+  assert.deepEqual(AVAILABILITY, ["disponible", "agotado", "vendido"]);
+});
 
-## Consecuencias
-- La fecha de venta es dato interno del dueño: no es legible por visitantes, no se renderiza en la vista pública y no puede filtrarse en el HTML.
-- Misma forma que ADR 0002 (2 colecciones en 1 batch atómico): o se aplican ambos cambios o ninguno; si el batch falla, la UI muestra `describeError` y no se marca nada a medias.
-- Revertir es simétrico y no pierde información pública: el producto vuelve a `disponible` intacto.
-- Coste cero: sin Storage ni servicios nuevos; una escritura extra en `products_private` por operación, dentro de la cuota Spark.
+test("acepta disponibilidad vendido", () => {
+  assert.equal(validateProduct({ ...ok, availability: "vendido" }, 1).valid, true);
+});
+
+test("catalogId es opcional y, si viene, debe ser un id válido", () => {
+  assert.equal(validateProduct(ok, 1).valid, true);
+  assert.equal(validateProduct({ ...ok, catalogId: "perfumes" }, 1).valid, true);
+  assert.equal(validateProduct({ ...ok, catalogId: "herramientas-2" }, 1).valid, true);
+  assert.equal(validateProduct({ ...ok, catalogId: null }, 1).valid, true);
+
+  for (const catalogId of ["", "Perfumes", "con espacio", "a".repeat(41), "ñandú", 42]) {
+    const r = validateProduct({ ...ok, catalogId }, 1);
+    assert.equal(r.valid, false, `catalogId inválido: ${String(catalogId)}`);
+    assert.equal(r.errors.catalogId, "Elige un catálogo.");
+  }
+});
+test("parsePrice limpia símbolos y rechaza vacío", () => {
+  assert.equal(parsePrice("$1,250.50"), 1250.5);
+  assert.ok(Number.isNaN(parsePrice("")));
+  assert.ok(Number.isNaN(parsePrice("abc")));
+});
+test("margin calcula porcentaje", () => {
+  assert.equal(margin(200, 150), 25);
+  assert.equal(margin(0, 10), null);
+});
