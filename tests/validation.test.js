@@ -39,7 +39,6 @@ test("catalogId es opcional y, si viene, debe ser un id válido", () => {
     assert.equal(r.errors.catalogId, "Elige un catálogo.");
   }
 });
-});
 test("parsePrice limpia símbolos y rechaza vacío", () => {
   assert.equal(parsePrice("$1,250.50"), 1250.5);
   assert.ok(Number.isNaN(parsePrice("")));
