@@ -28,6 +28,12 @@
 - [x] T29 `getContact` / `saveContact` en store.js (RF-11)
 - [x] T30 Regla de Firestore para `site/{doc}`: lectura pública, escritura admin (RF-11)
 - [x] T31 Tarjeta "Contacto de WhatsApp" en el panel admin con Guardar (RF-11)
+- [x] T32 Estado vendido en validación y etiquetas: `AVAILABILITY` incluye `vendido`, `availabilityLabel` → «Vendido» (RF-12)
+- [x] T33 `markSold` y `markAvailable` en store.js con `writeBatch`; `soldAt` solo en `products_private` (RF-12)
+- [x] T34 Botones «Marcar vendido» / «Revertir» en el panel admin (RF-12)
+- [x] T35 Vista pública del estado vendido: etiqueta «Vendido», detalle «Este producto ya fue vendido.» sin botón de WhatsApp (RF-12)
+- [x] T36 Stats con vendidos: `sold`, tercera cubeta `vendido` en byAvailability (estados distintos de `disponible`/`vendido` → `agotado`), `realizedProfit` (profit de `vendido`) y `pendingProfit` (profit de `disponible` + `agotado`); se mantienen investment/salesValue/profit/marginPct con todos los productos con costo válido; pruebas del ejemplo A + B vendido, catálogo sin vendidos, vendido sin costo válido (RF-10 + RF-12)
+- [x] T37 Tarjetas del resumen: «Productos» N disponibles · N agotados · N vendidos; «Ganancia estimada» total + «Realizada: X · Por realizar: Y»; pruebas de summaryHTML (RF-10)
 - [x] T38 Corregir prueba de store que rompía el CI
 - [x] T39 Módulo `catalogs.js` con pruebas (`DEFAULT_CATALOGS`, `resolveCatalogs`, `catalogOf`, `slugify`, `uniqueSlug`, `normalizeIcon`, `validateCatalog`) (RF-13)
 - [x] T40 Ruta `#/c/<id>` en `router.js` con pruebas (`#/c` sin id es `notfound`) (RF-13)

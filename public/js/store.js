@@ -67,23 +67,21 @@ export async function saveProduct({ id, data, cost, photos, thumb }) {
   return ref.id;
 }
 
-// Marcar vendido sin borrar ni editar. Batch atómico.
-// products/{id}: SOLO availability + updatedAt; nada más.
-// soldAt vive SOLO en products_private; nunca en products.
+// RF-12: marcar vendido sin borrar ni editar. Batch atómico.
+// products/{id}: SOLO availability + updatedAt; nada más (ni name, description, price, thumb, fotos).
+// La fecha de venta (soldAt) vive SOLO en products_private; nunca en products. Ver ADR 0005.
 export async function markSold(id) {
   const batch = writeBatch(db);
-  const { product, priv } = soldUpdate(serverTimestamp());
-  batch.update(doc(db, "products", id), product);
-  batch.set(doc(db, "products_private", id), priv, { merge: true });
+  batch.update(doc(db, "products", id), { availability: "vendido", updatedAt: serverTimestamp() });
+  batch.set(doc(db, "products_private", id), { soldAt: serverTimestamp() }, { merge: true });
   await batch.commit();
 }
 
-// Revertir a disponible; limpia soldAt sin tocar cost ni demás campos privados.
+// RF-12: revertir a disponible; limpia soldAt sin tocar cost ni demás campos privados.
 export async function markAvailable(id) {
   const batch = writeBatch(db);
-  const { product, priv } = availableUpdate(serverTimestamp(), deleteField());
-  batch.update(doc(db, "products", id), product);
-  batch.set(doc(db, "products_private", id), priv, { merge: true });
+  batch.update(doc(db, "products", id), { availability: "disponible", updatedAt: serverTimestamp() });
+  batch.set(doc(db, "products_private", id), { soldAt: deleteField() }, { merge: true });
   await batch.commit();
 }
 
