@@ -1,7 +1,7 @@
 import { auth, authM } from "./firebase.js";
 import * as store from "./store.js";
 import { parseRoute } from "./router.js";
-import { listHTML, detailHTML, summaryHTML } from "./views.js";
+import { detailHTML, summaryHTML, catalogNavHTML, homeHTML, catalogPageHTML } from "./views.js";
 import { summarize } from "./stats.js";
 import { escapeHtml as h, formatPrice } from "./format.js";
 import { APP } from "./config.js";
@@ -11,14 +11,24 @@ import { describeError } from "./errors.js";
 import { buildProduct } from "./product.js";
 import { initSettings } from "./settings-ui.js";
 import { normalizeWhatsapp, resolveWhatsapp } from "./contact.js";
+import { DEFAULT_CATALOGS, DEFAULT_CATALOG_ID, resolveCatalogs, catalogOf, slugify, uniqueSlug, normalizeIcon, validateCatalog } from "./catalogs.js";
 
 const $app = document.getElementById("app");
 const $search = document.getElementById("search");
 let user = null, cache = null, q = "";
-let photos = [], editId = null;
+let photos = [], editId = null, editingCatalogId = null;
+let catalogsCache = null;
 
 const toast = (m) => { const t = document.getElementById("toast"); t.textContent = m; t.className = "on"; setTimeout(() => (t.className = ""), 2500); };
 const products = async () => (cache ??= await store.listProducts());
+
+/* RF-13: catálogos de Firestore superpuestos a los de fábrica; si falla, fábrica. */
+async function loadCatalogs() {
+  if (catalogsCache) return catalogsCache;
+  try { catalogsCache = resolveCatalogs(await store.listCatalogs()); }
+  catch { catalogsCache = DEFAULT_CATALOGS; }
+  return catalogsCache;
+}
 
 async function render() {
   const r = parseRoute(location.hash);
@@ -26,8 +36,17 @@ async function render() {
   document.querySelector(".top").classList.toggle("no-search", r.name !== "list");
   $app.innerHTML = '<p class="msg">Cargando…</p>';
   try {
-    if (r.name === "list") $app.innerHTML = listHTML(await products(), q);
-    else if (r.name === "detail") await showDetail(r.id);
+    if (r.name === "list") {
+      const [list, catalogs] = await Promise.all([products(), loadCatalogs()]);
+      $app.innerHTML = catalogNavHTML(catalogs, null) + homeHTML(catalogs, list);
+    } else if (r.name === "catalog") {
+      const [list, catalogs] = await Promise.all([products(), loadCatalogs()]);
+      const catalog = catalogs.find((c) => c.id === r.id);
+      const items = catalog ? list.filter((p) => catalogOf(p) === catalog.id) : [];
+      $app.innerHTML = catalogNavHTML(catalogs, r.id) + (catalog
+        ? catalogPageHTML(catalog, items)
+        : '<p class="msg">Catálogo no encontrado. <a href="#/">Ir al catálogo</a></p>');
+    } else if (r.name === "detail") await showDetail(r.id);
     else if (r.name === "admin") await showAdmin();
     else $app.innerHTML = '<p class="msg">Página no encontrada. <a href="#/">Ir al catálogo</a></p>';
   } catch (e) {
@@ -38,14 +57,16 @@ async function render() {
 }
 
 async function showDetail(id) {
-  const p = await store.getProduct(id);
+  const [p, catalogs] = await Promise.all([store.getProduct(id), loadCatalogs()]);
   if (!p) { $app.innerHTML = '<p class="msg">Este producto ya no existe. <a href="#/">Ver catálogo</a></p>'; return; }
   document.title = `${p.name} · El Flamingo`;
   // RF-11: número de WhatsApp desde Firestore (site/contact); si falla, el de config.js
   let whatsapp = APP.whatsapp;
   try { whatsapp = resolveWhatsapp(await store.getContact(), APP.whatsapp); }
   catch { whatsapp = APP.whatsapp; }
-  $app.innerHTML = detailHTML(p, { pageUrl: location.href.split("#")[0] + "#/producto/" + encodeURIComponent(p.id), whatsapp });
+  // RF-13: enlace de vuelta al catálogo del producto
+  const catalog = catalogs.find((c) => c.id === catalogOf(p)) ?? null;
+  $app.innerHTML = detailHTML(p, { pageUrl: location.href.split("#")[0] + "#/producto/" + encodeURIComponent(p.id), whatsapp, catalog });
   $app.querySelectorAll("[data-thumb]").forEach((b) => b.addEventListener("click", () => {
     document.getElementById("mainPh").src = p.photos[b.dataset.thumb];
     $app.querySelectorAll("[data-thumb]").forEach((x) => x.setAttribute("aria-current", x === b));
@@ -71,7 +92,7 @@ async function showAdmin() {
     return;
   }
   cache = null;
-  const [list, costs] = await Promise.all([products(), store.listCosts()]);
+  const [list, costs, catalogs] = await Promise.all([products(), store.listCosts(), loadCatalogs()]);
   // RF-11: número actual de WhatsApp (site/contact); respaldo config.js; si falla la lectura, vacío
   let currentWa = "";
   try { currentWa = resolveWhatsapp(await store.getContact(), APP.whatsapp); }
@@ -83,9 +104,32 @@ async function showAdmin() {
       <p class="err" id="waErr" role="alert"></p>
       <p class="contact-actions"><button type="button" class="btn" id="waSave">Guardar</button></p>
     </section>`;
+  // RF-13: botones para crear un producto directamente en un catálogo
+  const createButtons = `<section class="catalog-create-row" aria-label="Crear producto en un catálogo">
+      <h3>Crear producto en</h3>
+      <div class="catalog-create-buttons">${catalogs.map((c) => `<button type="button" class="btn ghost" data-create-in="${h(c.id)}">Crear en ${h(c.name)}</button>`).join("")}</div>
+    </section>`;
+  const catalogOptions = catalogs.map((c) => `<option value="${h(c.id)}">${h(c.name)}</option>`).join("");
+  const catalogRows = catalogs.map((c) => `<div class="catalog-admin-row">
+      <i class="fi ${h(normalizeIcon(c.icon))}" aria-hidden="true"></i>
+      <span class="n">${h(c.name)}</span>
+      <button type="button" class="btn ghost" data-edit-catalog="${h(c.id)}">Editar</button>
+    </div>`).join("");
+  const catalogCard = `<section class="catalog-form" id="catalogCard" aria-label="Nuevo catálogo">
+      <h3 id="catalogFormTitle">Nuevo catálogo</h3>
+      <label for="catName">Nombre</label><input id="catName" maxlength="40">
+      <div class="err" data-ce="name"></div>
+      <label for="catIcon">Icono</label><input id="catIcon" value="fi-rr-box" autocomplete="off">
+      <p class="hint">Clase de Uicons, por ejemplo fi-rr-box. Busca la tuya en flaticon.com/uicons</p>
+      <p class="err" id="catErr" role="alert"></p>
+      <p class="catalog-form-actions"><button type="button" class="btn" id="catSave">Crear catálogo</button><button type="button" class="btn ghost" id="catCancel">Cancelar</button></p>
+      <h4>Catálogos existentes</h4>
+      <div class="catalog-admin-list">${catalogRows}</div>
+    </section>`;
   $app.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><h2>Panel</h2><button class="btn ghost" id="out">Salir</button></div>
     ${summaryHTML(summarize(list, costs))}
     ${contactCard}
+    ${createButtons}
     <form class="box" id="pf" novalidate>
       <h3 id="ft">Nuevo producto</h3>
       <label for="name">Nombre</label><input id="name" maxlength="80"><div class="err" data-e="name"></div>
@@ -94,13 +138,20 @@ async function showAdmin() {
       <div><label for="cost">Precio de inversión</label><input id="cost" inputmode="decimal"><div class="err" data-e="cost"></div></div></div>
       <p id="mg" class="msg" style="padding:.3rem;text-align:left"></p>
       <label for="availability">Disponibilidad</label><select id="availability">${AVAILABILITY.map((a) => `<option>${a}</option>`).join("")}</select>
+      <label for="catalogId">Catálogo</label><select id="catalogId">${catalogOptions}</select><div class="err" data-e="catalogId"></div>
       <label>Fotografías (1 a ${MAX_PHOTOS})</label><div class="slots" id="slots"></div>
       <input type="file" id="files" accept="image/*" multiple><div class="err" data-e="photos"></div>
       <p style="display:flex;gap:.6rem"><button class="btn" id="save">Guardar producto</button><button type="button" class="btn ghost" id="btnClear">Limpiar</button></p>
     </form>
-    <div class="panel"><h3>Productos (${list.length})</h3>${list.map((p) => `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${formatPrice(p.price, APP)} · ${p.availability}</small></div>
-      <a class="btn ghost" href="#/producto/${p.id}">Ver</a><button class="btn ghost" data-edit="${p.id}">Editar</button><button class="btn danger" data-del="${p.id}">Borrar</button></div>`).join("") || '<p class="msg">Todavía no hay productos. Crea el primero arriba.</p>'}</div>`;
-  bindAdmin();
+    ${catalogCard}
+    <div class="panel"><h3>Productos (${list.length})</h3>${list.map((p) => {
+      const catalogId = catalogOf(p);
+      const catalogName = catalogs.find((c) => c.id === catalogId)?.name ?? catalogId;
+      return `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${formatPrice(p.price, APP)} · ${p.availability} · ${h(catalogName)}</small></div>
+      <a class="btn ghost" href="#/producto/${p.id}">Ver</a><button class="btn ghost" data-edit="${p.id}">Editar</button><button class="btn danger" data-del="${p.id}">Borrar</button></div>`;
+    }).join("") || '<p class="msg">Todavía no hay productos. Crea el primero arriba.</p>'}</div>`;
+  bindAdmin(catalogs);
+  resetCatalogForm();
   resetForm();
 }
 
@@ -126,20 +177,91 @@ async function onSaveContact() {
 const f = () => document.getElementById("pf");
 const fv = (id) => document.getElementById(id).value;
 
+/* RF-13: formulario de catálogo (crear nuevo o editar uno existente). */
+function resetCatalogForm() {
+  editingCatalogId = null;
+  const title = document.getElementById("catalogFormTitle");
+  const save = document.getElementById("catSave");
+  if (!title || !save) return;
+  document.getElementById("catName").value = "";
+  document.getElementById("catIcon").value = "fi-rr-box";
+  title.textContent = "Nuevo catálogo";
+  save.textContent = "Crear catálogo";
+  document.querySelectorAll("[data-ce]").forEach((el) => (el.textContent = ""));
+  document.getElementById("catErr").textContent = "";
+}
+
+function editCatalog(id, catalogs) {
+  const c = catalogs.find((x) => x.id === id);
+  if (!c) return;
+  editingCatalogId = id;
+  document.getElementById("catalogFormTitle").textContent = "Editar catálogo";
+  document.getElementById("catSave").textContent = "Guardar catálogo";
+  document.getElementById("catName").value = c.name;
+  document.getElementById("catIcon").value = normalizeIcon(c.icon);
+  document.getElementById("catErr").textContent = "";
+  document.getElementById("catalogCard").scrollIntoView({ behavior: "smooth" });
+}
+
+async function onSaveCatalog(catalogs) {
+  const name = document.getElementById("catName").value;
+  const iconInput = document.getElementById("catIcon").value;
+  const { valid, errors } = validateCatalog({ name, icon: iconInput });
+  document.querySelectorAll("[data-ce]").forEach((el) => (el.textContent = errors[el.dataset.ce] ?? ""));
+  if (!valid) return;
+
+  const cleanName = name.trim();
+  const icon = normalizeIcon(iconInput.trim());
+  const editing = editingCatalogId;
+  const existing = catalogs.map((c) => c.id);
+  const base = slugify(cleanName) || "catalogo";
+  const id = editing || uniqueSlug(base, existing);
+  const current = catalogs.find((c) => c.id === id);
+  const order = current?.order ?? Math.max(0, ...catalogs.map((c) => c.order || 0)) + 1;
+  const err = document.getElementById("catErr");
+  err.textContent = "";
+
+  try {
+    await store.saveCatalog({ id, name: cleanName, icon, order });
+    catalogsCache = null;
+    toast(editing ? "Catálogo actualizado" : "Catálogo creado");
+    await showAdmin();
+  } catch (e) {
+    err.textContent = describeError(e);
+  }
+}
+
+function startNewProduct(catalogId) {
+  resetForm();
+  document.getElementById("catalogId").value = catalogId;
+  f().scrollIntoView({ behavior: "smooth" });
+}
+
 function drawSlots() {
   document.getElementById("slots").innerHTML = photos.map((s, i) => `<div class="slot"><img src="${h(s)}" alt=""><button type="button" data-rm="${i}" aria-label="Quitar foto">×</button></div>`).join("");
   document.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { photos.splice(+b.dataset.rm, 1); drawSlots(); }));
 }
-function resetForm() { editId = null; photos = []; HTMLFormElement.prototype.reset.call(f()); document.getElementById("ft").textContent = "Nuevo producto"; drawSlots(); updMargin(); }
+function resetForm() {
+  editId = null;
+  photos = [];
+  HTMLFormElement.prototype.reset.call(f());
+  document.getElementById("ft").textContent = "Nuevo producto";
+  const catalogSelect = document.getElementById("catalogId");
+  if (catalogSelect) catalogSelect.value = DEFAULT_CATALOG_ID;
+  drawSlots();
+  updMargin();
+}
 function updMargin() {
   const m = margin(parsePrice(fv("price")), parsePrice(fv("cost")));
   document.getElementById("mg").textContent = m === null ? "" : `Margen: ${m}%`;
 }
 
-function bindAdmin() {
+function bindAdmin(catalogs) {
   document.getElementById("out").addEventListener("click", () => authM.signOut(auth));
   document.getElementById("btnClear").addEventListener("click", resetForm);
   document.getElementById("waSave").addEventListener("click", onSaveContact);
+  document.getElementById("catSave").addEventListener("click", () => onSaveCatalog(catalogs));
+  document.getElementById("catCancel").addEventListener("click", resetCatalogForm);
   ["price", "cost"].forEach((id) => document.getElementById(id).addEventListener("input", updMargin));
   document.getElementById("files").addEventListener("change", async (e) => {
     for (const file of e.target.files) {
@@ -149,6 +271,8 @@ function bindAdmin() {
     e.target.value = ""; drawSlots();
   });
   f().addEventListener("submit", onSave);
+  $app.querySelectorAll("[data-create-in]").forEach((b) => b.addEventListener("click", () => startNewProduct(b.dataset.createIn)));
+  $app.querySelectorAll("[data-edit-catalog]").forEach((b) => b.addEventListener("click", () => editCatalog(b.dataset.editCatalog, catalogs)));
   $app.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => editProduct(b.dataset.edit)));
   $app.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
     if (!confirm("¿Borrar este producto? No se puede deshacer.")) return;
@@ -162,12 +286,13 @@ async function editProduct(id) {
   document.getElementById("ft").textContent = "Editar producto";
   ["name", "description", "availability"].forEach((k) => (document.getElementById(k).value = p[k] ?? ""));
   document.getElementById("price").value = p.price; document.getElementById("cost").value = cost ?? "";
+  document.getElementById("catalogId").value = catalogOf(p);
   drawSlots(); updMargin(); f().scrollIntoView({ behavior: "smooth" });
 }
 
 async function onSave(e) {
   e.preventDefault();
-  const { data, cost } = buildProduct({ name: fv("name"), description: fv("description"), price: fv("price"), cost: fv("cost"), availability: fv("availability") });
+  const { data, cost } = buildProduct({ name: fv("name"), description: fv("description"), price: fv("price"), cost: fv("cost"), availability: fv("availability"), catalogId: fv("catalogId") });
   const { valid, errors } = validateProduct({ ...data, cost }, photos.length);
   document.querySelectorAll("[data-e]").forEach((el) => (el.textContent = errors[el.dataset.e] ?? ""));
   if (!valid) return;
@@ -183,7 +308,15 @@ async function onSave(e) {
 }
 
 /* ---------- Arranque ---------- */
-$search.addEventListener("input", () => { q = $search.value; if (parseRoute(location.hash).name === "list" && cache) $app.innerHTML = listHTML(cache, q); });
+$search.addEventListener("input", () => {
+  q = $search.value;
+  if (parseRoute(location.hash).name === "list" && cache) {
+    const t = q.trim().toLowerCase();
+    const filtered = t ? cache.filter((p) => (p.name ?? "").toLowerCase().includes(t)) : cache;
+    const catalogs = catalogsCache ?? DEFAULT_CATALOGS;
+    $app.innerHTML = catalogNavHTML(catalogs, null) + homeHTML(catalogs, filtered);
+  }
+});
 window.addEventListener("hashchange", render);
 initSettings();
 authM.onAuthStateChanged(auth, (u) => {
