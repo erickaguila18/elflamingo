@@ -81,3 +81,32 @@ fieldset.theme-group legend{font-weight:600;padding:0 .4rem}
 .contact-card label{margin-top:.8rem}
 .contact-card input{max-width:24rem}
 .contact-actions{margin:.8rem 0 0}
+
+/* ---------- Catálogos públicos y panel (RF-13) ---------- */
+.catalog-nav{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 1.5rem}
+.catalog-link{display:inline-flex;align-items:center;gap:.4rem;padding:.45rem .9rem;border:1.5px solid var(--line);border-radius:999px;text-decoration:none;color:var(--ink);background:var(--card);font-size:.9rem;font-weight:600}
+.catalog-link:hover{border-color:var(--pink);color:var(--pink)}
+.catalog-link.active{border-color:var(--pink);background:var(--pink);color:#fff}
+.catalog-link .fi{font-size:1.05rem}
+.catalog-section{margin:0 0 2rem}
+.catalog-section h2,.catalog-page h1{margin:0 0 .8rem;letter-spacing:-.02em}
+.catalog-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:1rem}
+.catalog-card{display:block;text-decoration:none;background:var(--card);border:1.5px solid var(--line);border-top:3px solid var(--pink);border-radius:1.4rem;padding:1.1rem 1.2rem;min-width:0}
+.catalog-card:hover{border-color:var(--pink)}
+.catalog-card .fi{font-size:1.7rem;color:var(--pink-d)}
+.catalog-card h3{margin:.5rem 0 0;font-size:1.05rem}
+.catalog-card p{margin:.2rem 0 0;color:var(--mute);font-size:.85rem}
+.catalog-count{margin:0 0 1.3rem;color:var(--mute);font-size:.9rem}
+.catalog-create-row,.catalog-form{background:var(--card);border:1.5px solid var(--line);border-top:3px solid var(--pink);border-radius:1.4rem;padding:1.1rem 1.2rem;margin:0 0 1.5rem;min-width:0}
+.catalog-create-row h3,.catalog-form h3{margin:0 0 .6rem;font-size:.95rem;font-weight:700}
+.catalog-create-buttons{display:flex;flex-wrap:wrap;gap:.5rem}
+.catalog-form input{max-width:24rem}
+.catalog-form .hint,.hint{margin:.35rem 0 0;font-size:.8rem;color:var(--mute)}
+.catalog-form-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin:1rem 0}
+.catalog-form h4{margin:1.2rem 0 .4rem;font-size:.9rem}
+.catalog-admin-list{display:flex;flex-direction:column}
+.catalog-admin-row{display:flex;align-items:center;gap:.7rem;padding:.5rem 0;border-bottom:1px solid var(--line)}
+.catalog-admin-row .fi{font-size:1.25rem;color:var(--pink-d)}
+.catalog-admin-row .n{flex:1;min-width:0}
+.site-footer{max-width:72rem;margin:0 auto;padding:0 clamp(1rem,4vw,2.5rem) 2rem;color:var(--mute);font-size:.8rem}
+.site-footer a{color:var(--mute)}

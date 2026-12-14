@@ -55,6 +55,9 @@
 - Dados los catálogos de fábrica, cuando el admin crea uno nuevo, entonces `juguetes`, `perfumes` y `herramientas` siguen existiendo (RF-13).
 - Dado un catálogo con un icono inválido, cuando se guarda, entonces se usa el icono predeterminado `fi-rr-box` (RF-13).
 - Dado un producto sin `catalogId`, entonces pertenece al catálogo «juguetes» y la portada `#/` sigue mostrando todos los productos (RF-13).
+- Dada la portada `#/`, entonces muestra la barra «Todos» + un enlace por catálogo, la sección «Catálogos» con el conteo «N productos» y la sección «Todos los productos» con el grid (RF-13).
+- Dada la página `#/c/<id>`, entonces el enlace del catálogo queda activo (`aria-current`) y se muestran su nombre, conteo y productos; el detalle ofrece «Volver a <nombre>» (RF-13).
+- Dado el panel admin, entonces hay un botón «Crear en <catálogo>» por catálogo, un selector de catálogo en el formulario y una tarjeta «Nuevo catálogo» para crear o editar nombre e icono sin borrar catálogos (RF-13).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins, paginación.

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summaryHTML, detailHTML, listHTML } from "../public/js/views.js";
+import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML } from "../public/js/views.js";
 import { summarize } from "../public/js/stats.js";
 import { formatPrice, escapeHtml } from "../public/js/format.js";
 import { APP } from "../public/js/config.js";
@@ -144,4 +144,97 @@ test("detailHTML producto vendido NO muestra botón de WhatsApp aunque haya núm
   const html = detailHTML(SOLD, { whatsapp: WA_NUMBER, pageUrl: "https://x.test/#/producto/p1" });
   assert.ok(!html.includes("wa.me"), "no hay enlace wa.me");
   assert.ok(!html.includes("Preguntar"), "ningún botón de WhatsApp");
+});
+
+/* ---------- catálogos públicos (RF-13) ---------- */
+
+const CATALOGS = [
+  { id: "juguetes", name: "Juguetes", icon: "fi-rr-box", order: 1 },
+  { id: "perfumes", name: "Perfumes", icon: "fi-br-star", order: 2 },
+];
+const P = (id, name, catalogId) => ({ id, name, price: 100, availability: "disponible", thumb: "x", catalogId });
+const CATALOG_PRODUCTS = [
+  P("p1", "Osito", "juguetes"),
+  P("p2", "Perfume floral", "perfumes"),
+  P("p3", "Producto viejo"), // sin catalogId → juguetes
+];
+
+test("catalogNavHTML muestra Todos y un enlace por catálogo con icono", () => {
+  const html = catalogNavHTML(CATALOGS, null);
+  assert.ok(html.includes('href="#/"'), "enlace Todos");
+  assert.ok(html.includes('href="#/c/juguetes"'), "enlace Juguetes");
+  assert.ok(html.includes('href="#/c/perfumes"'), "enlace Perfumes");
+  assert.ok(html.includes('<i class="fi fi-rr-box" aria-hidden="true"></i>'), "icono normalizado");
+  assert.ok(html.includes('<i class="fi fi-br-star" aria-hidden="true"></i>'), "icono remoto válido");
+  assert.ok(html.includes('aria-current="page"'), "Todos activo en la portada");
+});
+
+test("catalogNavHTML marca el catálogo activo con aria-current", () => {
+  const html = catalogNavHTML(CATALOGS, "perfumes");
+  assert.match(html, /class="catalog-link active" href="#\/c\/perfumes" aria-current="page"/);
+  assert.ok(!/class="catalog-link active" href="#\/c\/juguetes"/.test(html));
+  assert.ok(!/class="catalog-link active" href="#\/"[^>]*aria-current/.test(html), "Todos no está activo");
+});
+
+test("catalogNavHTML normaliza iconos inválidos y escapa nombres", () => {
+  const html = catalogNavHTML([{ id: "x", name: '<script>alert(1)</script>', icon: "invalido" }], "x");
+  assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "nombre escapado");
+  assert.ok(!html.includes("<script>"), "sin etiqueta script");
+  assert.ok(html.includes('<i class="fi fi-rr-box" aria-hidden="true"></i>'), "icono inválido → fi-rr-box");
+});
+
+test("homeHTML muestra Catálogos con conteos y Todos los productos", () => {
+  const html = homeHTML(CATALOGS, CATALOG_PRODUCTS);
+  assert.ok(html.includes("Catálogos"), "sección Catálogos");
+  assert.ok(html.includes("Todos los productos"), "sección Todos los productos");
+  assert.ok(html.includes("Juguetes"), "tarjeta Juguetes");
+  assert.ok(html.includes("Perfumes"), "tarjeta Perfumes");
+  assert.ok(html.includes("2 productos"), "juguetes cuenta el producto sin catalogId");
+  assert.ok(html.includes("1 productos"), "perfumes cuenta solo su producto");
+  for (const name of ["Osito", "Perfume floral", "Producto viejo"]) {
+    assert.ok(html.includes(name), `grid incluye ${name}`);
+  }
+});
+
+test("homeHTML escapa nombres de catálogo y producto", () => {
+  const html = homeHTML(
+    [{ id: "x", name: "<b>Cat</b>", icon: "fi-rr-box", order: 1 }],
+    [P("p1", "<script>alert(1)</script>", "x")]
+  );
+  assert.ok(html.includes("&lt;b&gt;Cat&lt;/b&gt;"), "nombre de catálogo escapado");
+  assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "nombre de producto escapado");
+  assert.ok(!html.includes("<b>Cat</b>"), "sin HTML del catálogo");
+  assert.ok(!html.includes("<script>"), "sin script del producto");
+});
+
+test("catalogPageHTML muestra nombre, conteo y grid", () => {
+  const html = catalogPageHTML(CATALOGS[1], [CATALOG_PRODUCTS[1]]);
+  assert.ok(html.includes("<h1"), "título");
+  assert.ok(html.includes("Perfumes"), "nombre del catálogo");
+  assert.ok(html.includes("1 productos"), "conteo");
+  assert.ok(html.includes("Perfume floral"), "producto en el grid");
+});
+
+test("catalogPageHTML vacío muestra el mensaje específico", () => {
+  const html = catalogPageHTML(CATALOGS[0], []);
+  assert.ok(html.includes("Aún no hay productos en este catálogo."));
+  assert.ok(!html.includes('class="grid"'), "no pinta grid vacío");
+});
+
+test("catalogPageHTML escapa el nombre del catálogo", () => {
+  const html = catalogPageHTML({ id: "x", name: '<img src=x onerror="alert(1)">' }, []);
+  assert.ok(html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"), "nombre escapado");
+  assert.ok(!html.includes("<img"), "sin etiqueta img");
+});
+
+test("detailHTML con catálogo enlaza de vuelta a #/c/<id>", () => {
+  const html = detailHTML(WA_PRODUCT, { catalog: CATALOGS[1] });
+  assert.ok(html.includes('href="#/c/perfumes"'), "enlace al catálogo");
+  assert.ok(html.includes("Volver a Perfumes"), "texto Volver a <nombre>");
+});
+
+test("detailHTML sin catálogo vuelve a la portada", () => {
+  const html = detailHTML(WA_PRODUCT, {});
+  assert.ok(html.includes('href="#/"'), "enlace a la portada");
+  assert.ok(html.includes("Volver al catálogo"), "texto genérico");
 });
