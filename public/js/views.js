@@ -86,7 +86,7 @@ export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog =
       <h1>${h(p.name)}</h1>
       <div class="price">${money(p.price)}</div>
       <p class="${p.availability === "disponible" ? "ok" : "bad"}">${availabilityLabel(p.availability)}</p>
-      ${sold ? `<p class="bad">Este juguete ya fue vendido.</p>` : ""}
+      ${sold ? `<p class="bad">Este producto ya fue vendido.</p>` : ""}
       <p class="desc">${h(p.description)}</p>
       ${wa ? `<a class="btn" href="${h(wa)}" target="_blank" rel="noopener">${waLabel}</a>` : ""}
     </div>
