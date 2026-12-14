@@ -33,6 +33,5 @@ const firebaseExports = {
 };
 
 await mock.module(new URL("../public/js/firebase.js", import.meta.url).href, { exports: firebaseExports });
-await mock.module("./firebase.js", { exports: firebaseExports });
 
 const store = await import("../public/js/store.js");
