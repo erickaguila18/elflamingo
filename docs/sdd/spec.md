@@ -33,6 +33,11 @@
   - El `id` de un catálogo nuevo se genera con `slugify` + `uniqueSlug` (máximo 40 caracteres).
   - El icono guardado se valida con `normalizeIcon`; si no es válido se usa el predeterminado `fi-rr-box`.
   - La lógica pura vive en `catalogs.js`; la colección de Firestore es `catalogs/{id}` (lectura pública, escritura solo admin).
+- **RF-15 Identidad visual e iconos**: todo el sitio usa iconos Uicons (regular rounded) con `aria-hidden` y siempre acompañados de texto o `aria-label`; si el CDN de iconos falla, la app sigue siendo usable; el pie de página incluye la atribución a Uicons; los temas claro y oscuro se mantienen intactos.
+  - Los iconos se pintan con `iconHTML(name)` de `icons.js`; el nombre se valida con `normalizeIcon` y un nombre inválido cae en `fi-rr-box`.
+  - La hoja de iconos se carga con versión fijada `4.0.0` desde el CDN; la de marcas se usa solo para `fi-brands-*` (por ejemplo, WhatsApp).
+  - Si la hoja de iconos no carga, el texto de cada control sigue visible y utilizable (el icono simplemente no se dibuja).
+  - El CDN no introduce dependencias de build ni de npm; la atribución visible está en el pie de página.
 
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
@@ -58,6 +63,10 @@
 - Dada la portada `#/`, entonces muestra la barra «Todos» + un enlace por catálogo, la sección «Catálogos» con el conteo «N productos» y la sección «Todos los productos» con el grid (RF-13).
 - Dada la página `#/c/<id>`, entonces el enlace del catálogo queda activo (`aria-current`) y se muestran su nombre, conteo y productos; el detalle ofrece «Volver a <nombre>» (RF-13).
 - Dado el panel admin, entonces hay un botón «Crear en <catálogo>» por catálogo, un selector de catálogo en el formulario y una tarjeta «Nuevo catálogo» para crear o editar nombre e icono sin borrar catálogos (RF-13).
+- Dado cualquier icono del sitio, entonces se pinta con Uicons regular rounded, lleva `aria-hidden="true"` y está acompañado de texto visible o de un `aria-label` en su control (RF-15).
+- Dado `iconHTML("x\" onclick=\"")`, entonces el nombre no se inyecta: se usa `fi-rr-box` y el HTML no contiene `onclick` (RF-15).
+- Dado que el CDN de iconos no responde, entonces los botones y enlaces siguen mostrando su texto y la app sigue siendo usable (RF-15).
+- Dado el pie de página, entonces incluye la atribución a Uicons; los temas claro y oscuro conservan contraste y estilos (RF-15).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins, paginación.

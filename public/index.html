@@ -6,7 +6,7 @@
   <title>El Flamingo · Catálogo</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script>
     // Sin parpadeo de color: aplica el tema guardado antes de pintar.
     try {
@@ -14,20 +14,46 @@
       if (s && (s.theme === "light" || s.theme === "dark")) document.documentElement.dataset.theme = s.theme;
     } catch (e) {}
   </script>
+  <!-- Uicons 4.0.0 (versión fijada; ver docs/adr/0006-cdn-iconos-uicons.md) -->
   <link rel="stylesheet" href="https://cdn-uicons.flaticon.com/4.0.0/uicons-regular-rounded/css/uicons-regular-rounded.css">
+  <link rel="stylesheet" href="https://cdn-uicons.flaticon.com/4.0.0/uicons-brands/css/uicons-brands.css">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="#/">El Flamingo</a>
-    <input id="search" type="search" placeholder="Buscar producto" aria-label="Buscar producto">
-    <a id="adminLink" class="adm" href="#/admin">Admin</a>
-    <button id="settingsBtn" type="button" class="settings-btn" aria-label="Configuración">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-        <circle cx="12" cy="12" r="3"></circle>
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-      </svg>
-    </button>
+    <div class="topbar">
+      <a class="brand" href="#/">EL FLAMINGO</a>
+      <nav class="topnav" aria-label="Navegación principal">
+        <!-- fi-rr-apps: sección Catálogos (verificar en Uicons 4.0.0) -->
+        <a class="top-link" href="#/"><i class="fi fi-rr-apps" aria-hidden="true"></i>Catálogos</a>
+        <a id="adminLink" class="top-link" href="#/admin"><i class="fi fi-rr-user" aria-hidden="true"></i>Admin</a>
+        <button id="settingsBtn" type="button" class="settings-btn" aria-label="Configuración">
+          <!-- fi-rr-settings -->
+          <i class="fi fi-rr-settings" aria-hidden="true"></i>
+        </button>
+      </nav>
+    </div>
+    <div class="search-shell" id="searchShell">
+      <div class="searchbox">
+        <label class="sr-only" for="searchType">Tipo de producto</label>
+        <select id="searchType" class="search-type">
+          <option value="all">Todos</option>
+          <option value="disponible">Disponibles</option>
+          <option value="agotado">Agotados</option>
+          <option value="vendido">Vendidos</option>
+        </select>
+        <span class="search-divider" aria-hidden="true"></span>
+        <input id="search" type="search" placeholder="Buscar producto" aria-label="Buscar producto">
+        <!-- fi-rr-search -->
+        <i class="fi fi-rr-search search-icon" aria-hidden="true"></i>
+      </div>
+      <button type="button" class="filters-btn" id="filtersBtn">
+        <!-- fi-rr-settings-sliders; si no existe en la fuente, usar fi-rr-filter -->
+        <i class="fi fi-rr-settings-sliders" aria-hidden="true"></i>
+        Filtros
+        <span class="filter-badge" id="filterCount">0</span>
+      </button>
+    </div>
   </header>
   <main id="app" aria-live="polite"></main>
   <div id="toast" role="status"></div>

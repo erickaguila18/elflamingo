@@ -36,3 +36,7 @@
 - [x] T43 ADR 0005 (modelo de una colección `products` con `catalogId`) y textos «producto» en mensajes y vistas (RF-08, RF-12, RF-13)
 - [x] T44 Vistas públicas de catálogos: `catalogNavHTML`, `homeHTML`, `catalogPageHTML`, enlace de vuelta en el detalle y rutas `#/` / `#/c/<id>` (RF-13)
 - [x] T45 Panel admin: botones «Crear en <catálogo>», selector de catálogo en el formulario, nombre del catálogo en la lista, tarjeta «Nuevo catálogo» y edición de nombre/icono sin borrar (RF-13)
+- [x] T48 Módulo `icons.js` (`iconHTML` con `normalizeIcon`) y pruebas (RF-15)
+- [x] T49 Tokens de color y tipografía (Inter, paleta clara/oscura, pasteles) (RF-15)
+- [x] T50 Estilos de la interfaz pública: barra, buscador, portada, tarjetas, detalle y botones (RF-15)
+- [x] T51 Estilos del panel admin con el mismo lenguaje de tarjetas pastel y radios (RF-15)

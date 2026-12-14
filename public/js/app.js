@@ -12,10 +12,11 @@ import { buildProduct } from "./product.js";
 import { initSettings } from "./settings-ui.js";
 import { normalizeWhatsapp, resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOGS, DEFAULT_CATALOG_ID, resolveCatalogs, catalogOf, slugify, uniqueSlug, normalizeIcon, validateCatalog } from "./catalogs.js";
+import { iconHTML } from "./icons.js";
 
 const $app = document.getElementById("app");
 const $search = document.getElementById("search");
-let user = null, cache = null, q = "";
+let user = null, cache = null, q = "", type = "all";
 let photos = [], editId = null, editingCatalogId = null;
 let catalogsCache = null;
 
@@ -33,6 +34,8 @@ async function loadCatalogs() {
 async function render() {
   const r = parseRoute(location.hash);
   $search.style.display = r.name === "list" ? "" : "none";
+  const shell = document.getElementById("searchShell");
+  if (shell) shell.hidden = r.name !== "list";
   document.querySelector(".top").classList.toggle("no-search", r.name !== "list");
   $app.innerHTML = '<p class="msg">Cargando…</p>';
   try {
@@ -75,7 +78,7 @@ async function showDetail(id) {
 
 /* ---------- Admin ---------- */
 function loginHTML() {
-  return `<form class="box" id="login" style="max-width:24rem;margin:auto"><h2>Entrar al panel</h2>
+  return `<form class="box login-box" id="login"><h2>Entrar al panel</h2>
     <label for="em">Correo</label><input id="em" type="email" required autocomplete="username">
     <label for="pw">Contraseña</label><input id="pw" type="password" required autocomplete="current-password">
     <p class="err" id="lerr"></p><button class="btn">Entrar</button></form>`;
@@ -104,16 +107,17 @@ async function showAdmin() {
       <p class="err" id="waErr" role="alert"></p>
       <p class="contact-actions"><button type="button" class="btn" id="waSave">Guardar</button></p>
     </section>`;
-  // RF-13: botones para crear un producto directamente en un catálogo
+  // RF-13: botones para crear un producto directamente en un catálogo (icono fi-rr-plus)
   const createButtons = `<section class="catalog-create-row" aria-label="Crear producto en un catálogo">
       <h3>Crear producto en</h3>
-      <div class="catalog-create-buttons">${catalogs.map((c) => `<button type="button" class="btn ghost" data-create-in="${h(c.id)}">Crear en ${h(c.name)}</button>`).join("")}</div>
+      <div class="catalog-create-buttons">${catalogs.map((c) => `<button type="button" class="btn ghost" data-create-in="${h(c.id)}">${iconHTML("fi-rr-plus")}Crear en ${h(c.name)}</button>`).join("")}</div>
     </section>`;
   const catalogOptions = catalogs.map((c) => `<option value="${h(c.id)}">${h(c.name)}</option>`).join("");
+  // Iconos: el del catálogo (validado) y fi-rr-edit.
   const catalogRows = catalogs.map((c) => `<div class="catalog-admin-row">
-      <i class="fi ${h(normalizeIcon(c.icon))}" aria-hidden="true"></i>
+      ${iconHTML(c.icon)}
       <span class="n">${h(c.name)}</span>
-      <button type="button" class="btn ghost" data-edit-catalog="${h(c.id)}">Editar</button>
+      <button type="button" class="btn ghost" data-edit-catalog="${h(c.id)}">${iconHTML("fi-rr-edit")}Editar</button>
     </div>`).join("");
   const catalogCard = `<section class="catalog-form" id="catalogCard" aria-label="Nuevo catálogo">
       <h3 id="catalogFormTitle">Nuevo catálogo</h3>
@@ -147,8 +151,12 @@ async function showAdmin() {
     <div class="panel"><h3>Productos (${list.length})</h3>${list.map((p) => {
       const catalogId = catalogOf(p);
       const catalogName = catalogs.find((c) => c.id === catalogId)?.name ?? catalogId;
+      const soldBtn = p.availability === "vendido"
+        ? `<button class="btn ghost" data-available="${p.id}">${iconHTML("fi-rr-undo")}Revertir</button>` /* fi-rr-undo */
+        : `<button class="btn ghost" data-sold="${p.id}">${iconHTML("fi-rr-check")}Marcar vendido</button>`; /* fi-rr-check */
+      // Iconos de la fila: fi-rr-edit (editar) y fi-rr-trash (borrar).
       return `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${formatPrice(p.price, APP)} · ${p.availability} · ${h(catalogName)}</small></div>
-      <a class="btn ghost" href="#/producto/${p.id}">Ver</a><button class="btn ghost" data-edit="${p.id}">Editar</button><button class="btn danger" data-del="${p.id}">Borrar</button></div>`;
+      <a class="btn ghost" href="#/producto/${p.id}">Ver</a><button class="btn ghost" data-edit="${p.id}">${iconHTML("fi-rr-edit")}Editar</button>${soldBtn}<button class="btn danger" data-del="${p.id}">${iconHTML("fi-rr-trash")}Borrar</button></div>`;
     }).join("") || '<p class="msg">Todavía no hay productos. Crea el primero arriba.</p>'}</div>`;
   bindAdmin(catalogs);
   resetCatalogForm();
@@ -274,6 +282,15 @@ function bindAdmin(catalogs) {
   $app.querySelectorAll("[data-create-in]").forEach((b) => b.addEventListener("click", () => startNewProduct(b.dataset.createIn)));
   $app.querySelectorAll("[data-edit-catalog]").forEach((b) => b.addEventListener("click", () => editCatalog(b.dataset.editCatalog, catalogs)));
   $app.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => editProduct(b.dataset.edit)));
+  $app.querySelectorAll("[data-sold]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("¿Marcar este producto como vendido? No se borra ni se edita.")) return;
+    try { await store.markSold(b.dataset.sold); toast("Producto marcado como vendido"); await showAdmin(); }
+    catch (e) { toast(describeError(e)); }
+  }));
+  $app.querySelectorAll("[data-available]").forEach((b) => b.addEventListener("click", async () => {
+    try { await store.markAvailable(b.dataset.available); toast("Producto disponible de nuevo"); await showAdmin(); }
+    catch (e) { toast(describeError(e)); }
+  }));
   $app.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
     if (!confirm("¿Borrar este producto? No se puede deshacer.")) return;
     await store.removeProduct(b.dataset.del); toast("Producto borrado"); showAdmin();
@@ -308,19 +325,42 @@ async function onSave(e) {
 }
 
 /* ---------- Arranque ---------- */
+function paintList() {
+  if (parseRoute(location.hash).name !== "list" || !cache) return;
+  const t = q.trim().toLowerCase();
+  let filtered = type === "all" ? cache : cache.filter((p) => p.availability === type);
+  if (t) filtered = filtered.filter((p) => (p.name ?? "").toLowerCase().includes(t));
+  const catalogs = catalogsCache ?? DEFAULT_CATALOGS;
+  $app.innerHTML = catalogNavHTML(catalogs, null) + homeHTML(catalogs, filtered);
+}
+
+function updateFilterCount() {
+  const badge = document.getElementById("filterCount");
+  if (badge) badge.textContent = String(type === "all" ? 0 : 1);
+}
+
 $search.addEventListener("input", () => {
   q = $search.value;
-  if (parseRoute(location.hash).name === "list" && cache) {
-    const t = q.trim().toLowerCase();
-    const filtered = t ? cache.filter((p) => (p.name ?? "").toLowerCase().includes(t)) : cache;
-    const catalogs = catalogsCache ?? DEFAULT_CATALOGS;
-    $app.innerHTML = catalogNavHTML(catalogs, null) + homeHTML(catalogs, filtered);
-  }
+  paintList();
 });
+
+const $searchType = document.getElementById("searchType");
+if ($searchType) {
+  $searchType.addEventListener("change", () => {
+    type = $searchType.value;
+    updateFilterCount();
+    paintList();
+  });
+}
+
+const $filtersBtn = document.getElementById("filtersBtn");
+if ($filtersBtn) $filtersBtn.addEventListener("click", () => $searchType?.focus());
+
 window.addEventListener("hashchange", render);
 initSettings();
 authM.onAuthStateChanged(auth, (u) => {
   const was = !!user; user = u;
-  document.getElementById("adminLink").textContent = u ? "Panel" : "Admin";
+  // Icono fi-rr-user (verificar en Uicons 4.0.0).
+  document.getElementById("adminLink").innerHTML = `${iconHTML("fi-rr-user")}${u ? "Panel" : "Admin"}`;
   if (was !== !!u || !cache) render();
 });
