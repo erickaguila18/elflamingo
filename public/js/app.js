@@ -13,10 +13,11 @@ import { initSettings } from "./settings-ui.js";
 import { normalizeWhatsapp, resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOGS, DEFAULT_CATALOG_ID, resolveCatalogs, catalogOf, slugify, uniqueSlug, normalizeIcon, validateCatalog } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
+import { DEFAULT_FILTERS, parseFilterNumber } from "./filters.js";
 
 const $app = document.getElementById("app");
-const $search = document.getElementById("search");
-let user = null, cache = null, q = "", type = "all";
+let user = null, cache = null;
+let filters = { ...DEFAULT_FILTERS };
 let photos = [], editId = null, editingCatalogId = null;
 let catalogsCache = null;
 
@@ -33,22 +34,22 @@ async function loadCatalogs() {
 
 async function render() {
   const r = parseRoute(location.hash);
-  $search.style.display = r.name === "list" ? "" : "none";
-  const shell = document.getElementById("searchShell");
-  if (shell) shell.hidden = r.name !== "list";
-  document.querySelector(".top").classList.toggle("no-search", r.name !== "list");
   $app.innerHTML = '<p class="msg">Cargando…</p>';
   try {
     if (r.name === "list") {
+      filters = { ...filters, catalogId: "" };
       const [list, catalogs] = await Promise.all([products(), loadCatalogs()]);
-      $app.innerHTML = catalogNavHTML(catalogs, null) + homeHTML(catalogs, list);
+      $app.innerHTML = catalogNavHTML(catalogs, null) + homeHTML(catalogs, list, { filters });
+      bindFilters({ catalogs, route: r.name });
     } else if (r.name === "catalog") {
+      filters = { ...filters, catalogId: r.id };
       const [list, catalogs] = await Promise.all([products(), loadCatalogs()]);
       const catalog = catalogs.find((c) => c.id === r.id);
       const items = catalog ? list.filter((p) => catalogOf(p) === catalog.id) : [];
       $app.innerHTML = catalogNavHTML(catalogs, r.id) + (catalog
-        ? catalogPageHTML(catalog, items)
+        ? catalogPageHTML(catalog, items, { filters, catalogs })
         : '<p class="msg">Catálogo no encontrado. <a href="#/">Ir al catálogo</a></p>');
+      if (catalog) bindFilters({ catalogs, route: r.name });
     } else if (r.name === "detail") await showDetail(r.id);
     else if (r.name === "admin") await showAdmin();
     else $app.innerHTML = '<p class="msg">Página no encontrada. <a href="#/">Ir al catálogo</a></p>';
@@ -57,6 +58,58 @@ async function render() {
     const msg = describeError(e);
     $app.innerHTML = `<p class="msg error">${h(msg)}</p>`;
   }
+}
+
+/* RF-14: eventos de la barra y el panel de filtros. Filtrar usa la caché. */
+function bindFilters({ catalogs, route }) {
+  const bar = document.getElementById("filtersBar");
+  const dialog = document.getElementById("filters");
+  if (!bar || !dialog) return;
+
+  const qInput = document.getElementById("filterQ");
+  const catalogSelect = document.getElementById("filterCatalog");
+
+  bar.addEventListener("submit", (e) => {
+    e.preventDefault();
+    filters = { ...filters, q: qInput.value };
+    render();
+  });
+
+  catalogSelect.addEventListener("change", () => {
+    const id = catalogSelect.value;
+    filters = { ...filters, catalogId: id };
+    const next = id ? `#/c/${encodeURIComponent(id)}` : "#/";
+    if (location.hash === next) render();
+    else location.hash = next;
+  });
+
+  document.getElementById("openFilters")?.addEventListener("click", () => dialog.showModal());
+
+  document.getElementById("clearFilters")?.addEventListener("click", () => {
+    document.getElementById("minPrice").value = "";
+    document.getElementById("maxPrice").value = "";
+    document.getElementById("sort").value = "recent";
+    document.getElementById("hideSold").checked = false;
+  });
+
+  document.getElementById("applyFilters")?.addEventListener("click", () => {
+    filters = {
+      ...filters,
+      minPrice: parseFilterNumber(document.getElementById("minPrice").value),
+      maxPrice: parseFilterNumber(document.getElementById("maxPrice").value),
+      sort: document.getElementById("sort").value,
+      hideSold: document.getElementById("hideSold").checked,
+    };
+    dialog.close();
+    render();
+  });
+
+  document.getElementById("clearFiltersEmpty")?.addEventListener("click", () => {
+    filters = { ...DEFAULT_FILTERS };
+    dialog.close();
+    if (route === "catalog") location.hash = "#/";
+    else render();
+  });
 }
 
 async function showDetail(id) {
@@ -152,9 +205,8 @@ async function showAdmin() {
       const catalogId = catalogOf(p);
       const catalogName = catalogs.find((c) => c.id === catalogId)?.name ?? catalogId;
       const soldBtn = p.availability === "vendido"
-        ? `<button class="btn ghost" data-available="${p.id}">${iconHTML("fi-rr-undo")}Revertir</button>` /* fi-rr-undo */
-        : `<button class="btn ghost" data-sold="${p.id}">${iconHTML("fi-rr-check")}Marcar vendido</button>`; /* fi-rr-check */
-      // Iconos de la fila: fi-rr-edit (editar) y fi-rr-trash (borrar).
+        ? `<button class="btn ghost" data-unsold="${h(p.id)}">${iconHTML("fi-rr-undo")}Revertir</button>`
+        : `<button class="btn ghost" data-sold="${h(p.id)}">${iconHTML("fi-rr-check")}Marcar vendido</button>`;
       return `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${formatPrice(p.price, APP)} · ${p.availability} · ${h(catalogName)}</small></div>
       <a class="btn ghost" href="#/producto/${p.id}">Ver</a><button class="btn ghost" data-edit="${p.id}">${iconHTML("fi-rr-edit")}Editar</button>${soldBtn}<button class="btn danger" data-del="${p.id}">${iconHTML("fi-rr-trash")}Borrar</button></div>`;
     }).join("") || '<p class="msg">Todavía no hay productos. Crea el primero arriba.</p>'}</div>`;
@@ -287,8 +339,8 @@ function bindAdmin(catalogs) {
     try { await store.markSold(b.dataset.sold); toast("Producto marcado como vendido"); await showAdmin(); }
     catch (e) { toast(describeError(e)); }
   }));
-  $app.querySelectorAll("[data-available]").forEach((b) => b.addEventListener("click", async () => {
-    try { await store.markAvailable(b.dataset.available); toast("Producto disponible de nuevo"); await showAdmin(); }
+  $app.querySelectorAll("[data-unsold]").forEach((b) => b.addEventListener("click", async () => {
+    try { await store.markAvailable(b.dataset.unsold); toast("Producto disponible de nuevo"); await showAdmin(); }
     catch (e) { toast(describeError(e)); }
   }));
   $app.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
@@ -325,42 +377,10 @@ async function onSave(e) {
 }
 
 /* ---------- Arranque ---------- */
-function paintList() {
-  if (parseRoute(location.hash).name !== "list" || !cache) return;
-  const t = q.trim().toLowerCase();
-  let filtered = type === "all" ? cache : cache.filter((p) => p.availability === type);
-  if (t) filtered = filtered.filter((p) => (p.name ?? "").toLowerCase().includes(t));
-  const catalogs = catalogsCache ?? DEFAULT_CATALOGS;
-  $app.innerHTML = catalogNavHTML(catalogs, null) + homeHTML(catalogs, filtered);
-}
-
-function updateFilterCount() {
-  const badge = document.getElementById("filterCount");
-  if (badge) badge.textContent = String(type === "all" ? 0 : 1);
-}
-
-$search.addEventListener("input", () => {
-  q = $search.value;
-  paintList();
-});
-
-const $searchType = document.getElementById("searchType");
-if ($searchType) {
-  $searchType.addEventListener("change", () => {
-    type = $searchType.value;
-    updateFilterCount();
-    paintList();
-  });
-}
-
-const $filtersBtn = document.getElementById("filtersBtn");
-if ($filtersBtn) $filtersBtn.addEventListener("click", () => $searchType?.focus());
-
 window.addEventListener("hashchange", render);
 initSettings();
 authM.onAuthStateChanged(auth, (u) => {
   const was = !!user; user = u;
-  // Icono fi-rr-user (verificar en Uicons 4.0.0).
   document.getElementById("adminLink").innerHTML = `${iconHTML("fi-rr-user")}${u ? "Panel" : "Admin"}`;
   if (was !== !!u || !cache) render();
 });

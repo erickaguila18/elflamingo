@@ -10,3 +10,4 @@ test("availabilityLabel", () => {
   assert.equal(availabilityLabel("vendido"), "Vendido");
   assert.equal(availabilityLabel("otro"), "Agotado");
 });
+test("availabilityLabel vendido → Vendido", () => assert.equal(availabilityLabel("vendido"), "Vendido"));

@@ -3,8 +3,15 @@ import { APP } from "./config.js";
 import { contactUrl } from "./contact.js";
 import { catalogOf } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
+import { DEFAULT_FILTERS, filterProducts, activeFilterCount } from "./filters.js";
 
 const money = (n) => formatPrice(n, APP);
+const SORT_OPTIONS = [
+  ["recent", "Más recientes"],
+  ["price-asc", "Precio: menor a mayor"],
+  ["price-desc", "Precio: mayor a menor"],
+  ["name", "Nombre (A–Z)"],
+];
 
 /* Barra de catálogos (RF-13): «Todos» + un enlace por catálogo. */
 export function catalogNavHTML(catalogs, activeId = null) {
@@ -20,12 +27,56 @@ export function catalogNavHTML(catalogs, activeId = null) {
   </nav>`;
 }
 
-/* Portada (RF-13, RF-15): portada, tarjetas de catálogos con conteo + todos los productos. */
-export function homeHTML(catalogs, products = []) {
+/* Barra de búsqueda y filtros (RF-14): tipo, texto y botón Filtros con contador. */
+export function searchBarHTML(catalogs = [], filters = DEFAULT_FILTERS) {
   const list = Array.isArray(catalogs) ? catalogs : [];
-  const items = Array.isArray(products) ? products : [];
+  const f = { ...DEFAULT_FILTERS, ...(filters ?? {}) };
+  const count = activeFilterCount(f);
+  const options = list.map((c) => `<option value="${h(c.id)}"${f.catalogId === c.id ? " selected" : ""}>${h(c.name)}</option>`).join("");
+  return `<form class="filters-bar" id="filtersBar" role="search">
+    <div class="filter-field">
+      <label for="filterCatalog">Tipo</label>
+      <select id="filterCatalog" name="catalogId">
+        <option value=""${f.catalogId ? "" : " selected"}>Todos</option>${options}
+      </select>
+    </div>
+    <div class="filter-field filter-grow">
+      <label for="filterQ">Buscar</label>
+      <input id="filterQ" name="q" type="search" value="${h(f.q)}" placeholder="Buscar producto" autocomplete="off">
+    </div>
+    <button class="btn" type="submit">Buscar</button>
+    <button class="btn ghost" type="button" id="openFilters" aria-haspopup="dialog" aria-controls="filters">${iconHTML("fi-rr-settings-sliders")}Filtros${count ? ` <span class="filter-count" aria-label="${count} filtros activos">${count}</span>` : ""}</button>
+  </form>`;
+}
+
+/* Panel de filtros avanzados (RF-14). */
+export function filterDialogHTML(filters = DEFAULT_FILTERS) {
+  const f = { ...DEFAULT_FILTERS, ...(filters ?? {}) };
+  const numberValue = (n) => (typeof n === "number" && Number.isFinite(n) ? String(n) : "");
+  return `<dialog id="filters" aria-labelledby="filtersTitle">
+    <h2 id="filtersTitle">Filtros</h2>
+    <label for="minPrice">Precio mínimo</label>
+    <input id="minPrice" type="text" inputmode="decimal" value="${h(numberValue(f.minPrice))}" placeholder="Sin límite">
+    <label for="maxPrice">Precio máximo</label>
+    <input id="maxPrice" type="text" inputmode="decimal" value="${h(numberValue(f.maxPrice))}" placeholder="Sin límite">
+    <label for="sort">Ordenar por</label>
+    <select id="sort">${SORT_OPTIONS.map(([value, label]) => `<option value="${value}"${f.sort === value ? " selected" : ""}>${label}</option>`).join("")}</select>
+    <label class="check" for="hideSold"><input id="hideSold" type="checkbox"${f.hideSold ? " checked" : ""}> Ocultar vendidos</label>
+    <div class="actions"><button type="button" class="btn ghost" id="clearFilters">Limpiar</button><button type="button" class="btn" id="applyFilters">Aplicar</button></div>
+  </dialog>`;
+}
+
+function emptyResultsHTML(message) {
+  return `<p class="msg">${h(message)}</p>
+    <p class="filters-empty"><button type="button" class="btn ghost" id="clearFiltersEmpty">Limpiar filtros</button></p>`;
+}
+
+/* Portada (RF-13, RF-14, RF-15): tarjetas de catálogos con conteo + todos los productos. */
+export function homeHTML(catalogs, products = [], { filters = DEFAULT_FILTERS } = {}) {
+  const list = Array.isArray(catalogs) ? catalogs : [];
+  const all = Array.isArray(products) ? products : [];
   const cards = list.map((c, i) => {
-    const count = items.filter((p) => catalogOf(p) === c.id).length;
+    const count = all.filter((p) => catalogOf(p) === c.id).length;
     // Fondo pastel rotativo --p1…--p5; el icono sale del catálogo (validado).
     return `<a class="catalog-card p${(i % 5) + 1}" href="#/c/${encodeURIComponent(c.id)}">
       ${iconHTML(c.icon)}
@@ -33,6 +84,8 @@ export function homeHTML(catalogs, products = []) {
       <p>${h(String(count))} productos</p>
     </a>`;
   }).join("");
+  const items = filterProducts(all, filters);
+  const empty = all.length ? "Ningún producto coincide con los filtros." : "Aún no hay productos en el catálogo.";
   return `<section class="hero" aria-labelledby="heroTitle">
     <h1 id="heroTitle" class="hero-title">Encuentra lo que buscas</h1>
     <p class="hero-sub">Explora nuestros catálogos y descubre productos para ti.</p>
@@ -46,24 +99,29 @@ export function homeHTML(catalogs, products = []) {
       <h2 id="allProductsTitle">Todos los productos</h2>
       <a class="see-all" href="#/">Ver todo →</a>
     </div>
-    ${listHTML(items)}
-  </section>`;
+    ${searchBarHTML(list, filters)}
+    <p class="catalog-count" aria-live="polite">${h(String(items.length))} productos</p>
+    ${items.length ? listHTML(items) : emptyResultsHTML(empty)}
+  </section>
+  ${filterDialogHTML(filters)}`;
 }
 
-/* Página de un catálogo (RF-13): nombre, conteo y grid. */
-export function catalogPageHTML(catalog, products = []) {
-  const items = Array.isArray(products) ? products : [];
+/* Página de un catálogo (RF-13, RF-14): nombre, filtros, conteo y grid. */
+export function catalogPageHTML(catalog, products = [], { filters = DEFAULT_FILTERS, catalogs = [] } = {}) {
+  const all = Array.isArray(products) ? products : [];
+  const options = Array.isArray(catalogs) ? [...catalogs] : [];
+  if (catalog && !options.some((c) => c.id === catalog.id)) options.push(catalog);
+  const items = filterProducts(all, filters);
   const name = catalog?.name ?? "";
-  const body = items.length
-    ? listHTML(items)
-    : '<p class="msg">Aún no hay productos en este catálogo.</p>';
+  const empty = all.length ? "Ningún producto coincide con los filtros." : "Aún no hay productos en este catálogo.";
   return `<section class="catalog-page" aria-labelledby="catalogTitle">
     <h1 id="catalogTitle">${h(name)}</h1>
-    <p class="catalog-count">${h(String(items.length))} productos</p>
-    ${body}
-  </section>`;
+    ${searchBarHTML(options, filters)}
+    <p class="catalog-count" aria-live="polite">${h(String(items.length))} productos</p>
+    ${items.length ? listHTML(items) : emptyResultsHTML(empty)}
+  </section>
+  ${filterDialogHTML(filters)}`;
 }
-
 
 export function listHTML(products, q = "") {
   const t = q.trim().toLowerCase();
@@ -105,15 +163,20 @@ export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog =
 }
 
 /* Resumen del panel admin (RF-10): `s` es el resultado de summarize().
- * Cuatro tarjetas: Productos · Inversión total · Valor de venta · Ganancia estimada.
- * Todo texto dinámico por escapeHtml; importes con formatPrice + APP. */
+- Cuatro tarjetas: Productos · Inversión total · Valor de venta · Ganancia estimada.
+- Productos: «N disponibles · N agotados · N vendidos».
+- Ganancia estimada: total + «Realizada: X · Por realizar: Y» (+ «Margen: X%»).
+- Todo texto dinámico por escapeHtml; importes con formatPrice + APP. */
 export function summaryHTML(s) {
   const num = (n) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
   const total = num(s?.totalProducts);
   const available = num(s?.available);
   const soldOut = num(s?.soldOut);
+  const sold = num(s?.sold);
   const withoutCost = num(s?.withoutCost);
   const profit = num(s?.profit);
+  const realizedProfit = num(s?.realizedProfit);
+  const pendingProfit = num(s?.pendingProfit);
   const marginPct = s?.marginPct ?? null;
   const hasMargin = marginPct !== null && Number.isFinite(marginPct);
   const profitClass = profit > 0 ? " ok" : profit < 0 ? " bad" : "";
@@ -124,11 +187,14 @@ export function summaryHTML(s) {
       <p class="summary-value${cls}">${value}</p>${sub}
     </article>`;
 
+  const profitSub = `<p class="summary-sub">Realizada: ${h(money(realizedProfit))} · Por realizar: ${h(money(pendingProfit))}</p>`
+    + (hasMargin ? `<p class="summary-sub">Margen: ${h(String(marginPct))}%</p>` : "");
+
   const cards = [
-    card("Productos", h(String(total)), `<p class="summary-sub">${h(String(available))} disponibles · ${h(String(soldOut))} agotados</p>`),
+    card("Productos", h(String(total)), `<p class="summary-sub">${h(String(available))} disponibles · ${h(String(soldOut))} agotados · ${h(String(sold))} vendidos</p>`),
     card("Inversión total", h(money(num(s?.investment)))),
     card("Valor de venta", h(money(num(s?.salesValue)))),
-    card("Ganancia estimada", h(money(profit)), hasMargin ? `<p class="summary-sub">Margen: ${h(String(marginPct))}%</p>` : "", profitClass),
+    card("Ganancia estimada", h(money(profit)), profitSub, profitClass),
   ].join("");
 
   const withoutCostNote = withoutCost > 0
