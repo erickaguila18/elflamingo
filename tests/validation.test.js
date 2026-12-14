@@ -18,6 +18,18 @@ test("rechaza nombre corto, precio <= 0 y costo inválido", () => {
 test("rechaza disponibilidad desconocida", () => {
   assert.ok(validateProduct({ ...ok, availability: "quizá" }, 1).errors.availability);
 });
+test("catalogId es opcional y, si viene, debe ser un id válido", () => {
+  assert.equal(validateProduct(ok, 1).valid, true);
+  assert.equal(validateProduct({ ...ok, catalogId: "perfumes" }, 1).valid, true);
+  assert.equal(validateProduct({ ...ok, catalogId: "herramientas-2" }, 1).valid, true);
+  assert.equal(validateProduct({ ...ok, catalogId: null }, 1).valid, true);
+
+  for (const catalogId of ["", "Perfumes", "con espacio", "a".repeat(41), "ñandú", 42]) {
+    const r = validateProduct({ ...ok, catalogId }, 1);
+    assert.equal(r.valid, false, `catalogId inválido: ${String(catalogId)}`);
+    assert.equal(r.errors.catalogId, "Elige un catálogo.");
+  }
+});
 test("parsePrice limpia símbolos y rechaza vacío", () => {
   assert.equal(parsePrice("$1,250.50"), 1250.5);
   assert.ok(Number.isNaN(parsePrice("")));

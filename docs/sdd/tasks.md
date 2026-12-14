@@ -29,3 +29,8 @@
 - [x] T30 Regla de Firestore para `site/{doc}`: lectura pública, escritura admin (RF-11)
 - [x] T31 Tarjeta "Contacto de WhatsApp" en el panel admin con Guardar (RF-11)
 - [x] T38 Corregir prueba de store que rompía el CI
+- [x] T39 Módulo `catalogs.js` con pruebas (`DEFAULT_CATALOGS`, `resolveCatalogs`, `catalogOf`, `slugify`, `uniqueSlug`, `normalizeIcon`, `validateCatalog`) (RF-13)
+- [x] T40 Ruta `#/c/<id>` en `router.js` con pruebas (`#/c` sin id es `notfound`) (RF-13)
+- [x] T41 `catalogId` opcional en `validateProduct` y en `buildProduct` con pruebas (RF-13)
+- [x] T42 `listCatalogs` / `saveCatalog` en `store.js` y regla Firestore `catalogs/{id}` (RF-13)
+- [x] T43 ADR 0005 (modelo de una colección `products` con `catalogId`) y textos «producto» en mensajes y vistas (RF-08, RF-12, RF-13)
