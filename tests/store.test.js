@@ -13,21 +13,24 @@ const fakeBatch = () => ({
   commit: async () => { calls.push(["commit"]); },
 });
 
+const firestoreStub = {
+  collection: (_db, ...segs) => ({ path: segs.filter((s) => typeof s === "string").join("/") }),
+  doc: (_db, ...segs) => ({ path: segs.filter((s) => typeof s === "string").join("/") }),
+  getDocs: async () => ({ docs: [], forEach: () => {} }),
+  getDoc: async () => ({ exists: () => false, data: () => ({}) }),
+  setDoc: async () => {},
+  writeBatch: () => fakeBatch(),
+  query: (x) => x,
+  orderBy: (...a) => a,
+  serverTimestamp: () => TS,
+  deleteField: () => DEL,
+};
+
 await mock.module(new URL("../public/js/firebase.js", import.meta.url).href, {
   exports: {
     db: { __fake: "db" },
-    fsM: {
-      collection: (_db, ...segs) => ({ path: segs.join("/") }),
-      doc: (_db, ...segs) => ({ path: segs.filter((s) => typeof s === "string").join("/") }),
-      getDocs: async () => ({ docs: [], forEach: () => {} }),
-      getDoc: async () => ({ exists: () => false, data: () => ({}) }),
-      setDoc: async () => {},
-      writeBatch: () => fakeBatch(),
-      query: (x) => x,
-      orderBy: (...a) => a,
-      serverTimestamp: () => TS,
-      deleteField: () => DEL,
-    },
+    fsM: firestoreStub,
+    ...firestoreStub,
   },
 });
 
