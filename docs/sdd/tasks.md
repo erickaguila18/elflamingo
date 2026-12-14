@@ -44,3 +44,7 @@
 - [x] T45 Panel admin: botones «Crear en <catálogo>», selector de catálogo en el formulario, nombre del catálogo en la lista, tarjeta «Nuevo catálogo» y edición de nombre/icono sin borrar (RF-13)
 - [x] T46 `filters.js` con pruebas (`DEFAULT_FILTERS`, `parseFilterNumber`, `filterProducts`, `activeFilterCount`) (RF-14)
 - [x] T47 Barra y panel de filtros en `views.js` + `index.html` / `app.js` (RF-14)
+- [x] T48 Módulo `icons.js` (`iconHTML` con `normalizeIcon`) y pruebas (RF-15)
+- [x] T49 Tokens de color y tipografía (Inter, paleta clara/oscura, pasteles) (RF-15)
+- [x] T50 Estilos de la interfaz pública: barra, buscador, portada, tarjetas, detalle y botones (RF-15)
+- [x] T51 Estilos del panel admin con el mismo lenguaje de tarjetas pastel y radios (RF-15)

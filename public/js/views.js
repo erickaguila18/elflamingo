@@ -1,7 +1,8 @@
 import { escapeHtml as h, formatPrice, availabilityLabel } from "./format.js";
 import { APP } from "./config.js";
 import { contactUrl } from "./contact.js";
-import { catalogOf, normalizeIcon } from "./catalogs.js";
+import { catalogOf } from "./catalogs.js";
+import { iconHTML } from "./icons.js";
 import { DEFAULT_FILTERS, filterProducts, activeFilterCount } from "./filters.js";
 
 const money = (n) => formatPrice(n, APP);
@@ -20,7 +21,8 @@ export function catalogNavHTML(catalogs, activeId = null) {
     <a class="catalog-link${active ? " active" : ""}" href="#/"${active ? ' aria-current="page"' : ""}>Todos</a>
     ${list.map((c) => {
       const current = activeId === c.id;
-      return `<a class="catalog-link${current ? " active" : ""}" href="#/c/${encodeURIComponent(c.id)}"${current ? ' aria-current="page"' : ""}><i class="fi ${h(normalizeIcon(c.icon))}" aria-hidden="true"></i>${h(c.name)}</a>`;
+      // Icono del catálogo: nombre validado por iconHTML/normalizeIcon (fi-rr-*/fi-br-*).
+      return `<a class="catalog-link${current ? " active" : ""}" href="#/c/${encodeURIComponent(c.id)}"${current ? ' aria-current="page"' : ""}>${iconHTML(c.icon)}${h(c.name)}</a>`;
     }).join("")}
   </nav>`;
 }
@@ -43,7 +45,7 @@ export function searchBarHTML(catalogs = [], filters = DEFAULT_FILTERS) {
       <input id="filterQ" name="q" type="search" value="${h(f.q)}" placeholder="Buscar producto" autocomplete="off">
     </div>
     <button class="btn" type="submit">Buscar</button>
-    <button class="btn ghost" type="button" id="openFilters" aria-haspopup="dialog" aria-controls="filters">Filtros${count ? ` <span class="filter-count" aria-label="${count} filtros activos">${count}</span>` : ""}</button>
+    <button class="btn ghost" type="button" id="openFilters" aria-haspopup="dialog" aria-controls="filters">${iconHTML("fi-rr-settings-sliders")}Filtros${count ? ` <span class="filter-count" aria-label="${count} filtros activos">${count}</span>` : ""}</button>
   </form>`;
 }
 
@@ -69,26 +71,34 @@ function emptyResultsHTML(message) {
     <p class="filters-empty"><button type="button" class="btn ghost" id="clearFiltersEmpty">Limpiar filtros</button></p>`;
 }
 
-/* Portada (RF-13): tarjetas de catálogos con su conteo + todos los productos. */
+/* Portada (RF-13, RF-14, RF-15): tarjetas de catálogos con conteo + todos los productos. */
 export function homeHTML(catalogs, products = [], { filters = DEFAULT_FILTERS } = {}) {
   const list = Array.isArray(catalogs) ? catalogs : [];
   const all = Array.isArray(products) ? products : [];
-  const cards = list.map((c) => {
+  const cards = list.map((c, i) => {
     const count = all.filter((p) => catalogOf(p) === c.id).length;
-    return `<a class="catalog-card" href="#/c/${encodeURIComponent(c.id)}">
-      <i class="fi ${h(normalizeIcon(c.icon))}" aria-hidden="true"></i>
+    // Fondo pastel rotativo --p1…--p5; el icono sale del catálogo (validado).
+    return `<a class="catalog-card p${(i % 5) + 1}" href="#/c/${encodeURIComponent(c.id)}">
+      ${iconHTML(c.icon)}
       <h3>${h(c.name)}</h3>
       <p>${h(String(count))} productos</p>
     </a>`;
   }).join("");
   const items = filterProducts(all, filters);
   const empty = all.length ? "Ningún producto coincide con los filtros." : "Aún no hay productos en el catálogo.";
-  return `<section class="catalog-section" aria-labelledby="catalogsTitle">
+  return `<section class="hero" aria-labelledby="heroTitle">
+    <h1 id="heroTitle" class="hero-title">Encuentra lo que buscas</h1>
+    <p class="hero-sub">Explora nuestros catálogos y descubre productos para ti.</p>
+  </section>
+  <section class="catalog-section" aria-labelledby="catalogsTitle">
     <h2 id="catalogsTitle">Catálogos</h2>
     <div class="catalog-grid">${cards}</div>
   </section>
   <section class="catalog-section" aria-labelledby="allProductsTitle">
-    <h2 id="allProductsTitle">Todos los productos</h2>
+    <div class="section-head">
+      <h2 id="allProductsTitle">Todos los productos</h2>
+      <a class="see-all" href="#/">Ver todo →</a>
+    </div>
     ${searchBarHTML(list, filters)}
     <p class="catalog-count" aria-live="polite">${h(String(items.length))} productos</p>
     ${items.length ? listHTML(items) : emptyResultsHTML(empty)}
@@ -96,7 +106,7 @@ export function homeHTML(catalogs, products = [], { filters = DEFAULT_FILTERS } 
   ${filterDialogHTML(filters)}`;
 }
 
-/* Página de un catálogo (RF-13): nombre, filtros, conteo y grid. */
+/* Página de un catálogo (RF-13, RF-14): nombre, filtros, conteo y grid. */
 export function catalogPageHTML(catalog, products = [], { filters = DEFAULT_FILTERS, catalogs = [] } = {}) {
   const all = Array.isArray(products) ? products : [];
   const options = Array.isArray(catalogs) ? [...catalogs] : [];
@@ -112,7 +122,6 @@ export function catalogPageHTML(catalog, products = [], { filters = DEFAULT_FILT
   </section>
   ${filterDialogHTML(filters)}`;
 }
-
 
 export function listHTML(products, q = "") {
   const t = q.trim().toLowerCase();
@@ -135,8 +144,9 @@ export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog =
   const waLabel = p.availability === "disponible" ? "Preguntar por WhatsApp" : "Preguntar cuándo habrá";
   const backHref = catalog ? `#/c/${encodeURIComponent(catalog.id)}` : "#/";
   const backLabel = catalog ? `Volver a ${h(catalog.name)}` : "Volver al catálogo";
-  return `<a href="${h(backHref)}" class="adm">${backLabel}</a>
-  <article class="detail" style="margin-top:1rem">
+  // Iconos: fi-rr-arrow-small-left (volver) y fi-brands-whatsapp (WhatsApp).
+  return `<a href="${h(backHref)}" class="adm">${iconHTML("fi-rr-arrow-small-left")}${backLabel}</a>
+  <article class="detail">
     <div>
       <div class="main-ph"><img id="mainPh" src="${h(photos[0])}" alt="${h(p.name)}"></div>
       ${photos.length > 1 ? `<div class="thumbs">${photos.map((s, i) => `<button data-thumb="${i}" aria-current="${i === 0}" aria-label="Foto ${i + 1}"><img src="${h(s)}" alt=""></button>`).join("")}</div>` : ""}
@@ -147,16 +157,16 @@ export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog =
       <p class="${p.availability === "disponible" ? "ok" : "bad"}">${availabilityLabel(p.availability)}</p>
       ${sold ? `<p class="bad">Este producto ya fue vendido.</p>` : ""}
       <p class="desc">${h(p.description)}</p>
-      ${wa ? `<a class="btn" href="${h(wa)}" target="_blank" rel="noopener">${waLabel}</a>` : ""}
+      ${wa ? `<a class="btn wa" href="${h(wa)}" target="_blank" rel="noopener">${iconHTML("fi-brands-whatsapp")}${waLabel}</a>` : ""}
     </div>
   </article>`;
 }
 
 /* Resumen del panel admin (RF-10): `s` es el resultado de summarize().
- * Cuatro tarjetas: Productos · Inversión total · Valor de venta · Ganancia estimada.
- * Productos: «N disponibles · N agotados · N vendidos».
- * Ganancia estimada: total + «Realizada: X · Por realizar: Y» (+ «Margen: X%»).
- * Todo texto dinámico por escapeHtml; importes con formatPrice + APP. */
+- Cuatro tarjetas: Productos · Inversión total · Valor de venta · Ganancia estimada.
+- Productos: «N disponibles · N agotados · N vendidos».
+- Ganancia estimada: total + «Realizada: X · Por realizar: Y» (+ «Margen: X%»).
+- Todo texto dinámico por escapeHtml; importes con formatPrice + APP. */
 export function summaryHTML(s) {
   const num = (n) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
   const total = num(s?.totalProducts);

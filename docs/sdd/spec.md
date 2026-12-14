@@ -43,6 +43,11 @@
   - El botón «Filtros» muestra cuántos filtros hay activos (catálogo, precio mínimo, precio máximo, orden distinto de «recent» y «Ocultar vendidos»); el texto de búsqueda no cuenta.
   - Si no hay resultados, se muestra un mensaje y el botón «Limpiar filtros».
   - Filtrar es en el cliente: no se vuelve a leer Firestore y el estado de los filtros se conserva en memoria al navegar.
+- **RF-15 Identidad visual e iconos**: todo el sitio usa iconos Uicons (regular rounded) con `aria-hidden` y siempre acompañados de texto o `aria-label`; si el CDN de iconos falla, la app sigue siendo usable; el pie de página incluye la atribución a Uicons; los temas claro y oscuro se mantienen intactos.
+  - Los iconos se pintan con `iconHTML(name)` de `icons.js`; el nombre se valida con `normalizeIcon` y un nombre inválido cae en `fi-rr-box`.
+  - La hoja de iconos se carga con versión fijada `4.0.0` desde el CDN; la de marcas se usa solo para `fi-brands-*` (por ejemplo, WhatsApp).
+  - Si la hoja de iconos no carga, el texto de cada control sigue visible y utilizable (el icono simplemente no se dibuja).
+  - El CDN no introduce dependencias de build ni de npm; la atribución visible está en el pie de página.
 
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
@@ -76,6 +81,10 @@
 - Dado un orden, entonces «recent» conserva el orden recibido y «price-asc», «price-desc» y «name» ordenan según el precio o el nombre en «es» (RF-14).
 - Dado el botón «Filtros», entonces muestra el número de filtros activos sin contar el texto de búsqueda; sin filtros activos no muestra contador (RF-14).
 - Dado que ningún producto coincide, entonces se muestra un mensaje y el botón «Limpiar filtros» (RF-14).
+- Dado cualquier icono del sitio, entonces se pinta con Uicons regular rounded, lleva `aria-hidden="true"` y está acompañado de texto visible o de un `aria-label` en su control (RF-15).
+- Dado `iconHTML("x\" onclick=\"")`, entonces el nombre no se inyecta: se usa `fi-rr-box` y el HTML no contiene `onclick` (RF-15).
+- Dado que el CDN de iconos no responde, entonces los botones y enlaces siguen mostrando su texto y la app sigue siendo usable (RF-15).
+- Dado el pie de página, entonces incluye la atribución a Uicons; los temas claro y oscuro conservan contraste y estilos (RF-15).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins, paginación.

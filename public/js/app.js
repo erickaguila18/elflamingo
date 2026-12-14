@@ -12,6 +12,7 @@ import { buildProduct } from "./product.js";
 import { initSettings } from "./settings-ui.js";
 import { normalizeWhatsapp, resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOGS, DEFAULT_CATALOG_ID, resolveCatalogs, catalogOf, slugify, uniqueSlug, normalizeIcon, validateCatalog } from "./catalogs.js";
+import { iconHTML } from "./icons.js";
 import { DEFAULT_FILTERS, parseFilterNumber } from "./filters.js";
 
 const $app = document.getElementById("app");
@@ -82,16 +83,16 @@ function bindFilters({ catalogs, route }) {
     else location.hash = next;
   });
 
-  document.getElementById("openFilters").addEventListener("click", () => dialog.showModal());
+  document.getElementById("openFilters")?.addEventListener("click", () => dialog.showModal());
 
-  document.getElementById("clearFilters").addEventListener("click", () => {
+  document.getElementById("clearFilters")?.addEventListener("click", () => {
     document.getElementById("minPrice").value = "";
     document.getElementById("maxPrice").value = "";
     document.getElementById("sort").value = "recent";
     document.getElementById("hideSold").checked = false;
   });
 
-  document.getElementById("applyFilters").addEventListener("click", () => {
+  document.getElementById("applyFilters")?.addEventListener("click", () => {
     filters = {
       ...filters,
       minPrice: parseFilterNumber(document.getElementById("minPrice").value),
@@ -103,7 +104,7 @@ function bindFilters({ catalogs, route }) {
     render();
   });
 
-  document.getElementById("clearFiltersEmpty").addEventListener("click", () => {
+  document.getElementById("clearFiltersEmpty")?.addEventListener("click", () => {
     filters = { ...DEFAULT_FILTERS };
     dialog.close();
     if (route === "catalog") location.hash = "#/";
@@ -130,7 +131,7 @@ async function showDetail(id) {
 
 /* ---------- Admin ---------- */
 function loginHTML() {
-  return `<form class="box" id="login" style="max-width:24rem;margin:auto"><h2>Entrar al panel</h2>
+  return `<form class="box login-box" id="login"><h2>Entrar al panel</h2>
     <label for="em">Correo</label><input id="em" type="email" required autocomplete="username">
     <label for="pw">Contraseña</label><input id="pw" type="password" required autocomplete="current-password">
     <p class="err" id="lerr"></p><button class="btn">Entrar</button></form>`;
@@ -159,16 +160,17 @@ async function showAdmin() {
       <p class="err" id="waErr" role="alert"></p>
       <p class="contact-actions"><button type="button" class="btn" id="waSave">Guardar</button></p>
     </section>`;
-  // RF-13: botones para crear un producto directamente en un catálogo
+  // RF-13: botones para crear un producto directamente en un catálogo (icono fi-rr-plus)
   const createButtons = `<section class="catalog-create-row" aria-label="Crear producto en un catálogo">
       <h3>Crear producto en</h3>
-      <div class="catalog-create-buttons">${catalogs.map((c) => `<button type="button" class="btn ghost" data-create-in="${h(c.id)}">Crear en ${h(c.name)}</button>`).join("")}</div>
+      <div class="catalog-create-buttons">${catalogs.map((c) => `<button type="button" class="btn ghost" data-create-in="${h(c.id)}">${iconHTML("fi-rr-plus")}Crear en ${h(c.name)}</button>`).join("")}</div>
     </section>`;
   const catalogOptions = catalogs.map((c) => `<option value="${h(c.id)}">${h(c.name)}</option>`).join("");
+  // Iconos: el del catálogo (validado) y fi-rr-edit.
   const catalogRows = catalogs.map((c) => `<div class="catalog-admin-row">
-      <i class="fi ${h(normalizeIcon(c.icon))}" aria-hidden="true"></i>
+      ${iconHTML(c.icon)}
       <span class="n">${h(c.name)}</span>
-      <button type="button" class="btn ghost" data-edit-catalog="${h(c.id)}">Editar</button>
+      <button type="button" class="btn ghost" data-edit-catalog="${h(c.id)}">${iconHTML("fi-rr-edit")}Editar</button>
     </div>`).join("");
   const catalogCard = `<section class="catalog-form" id="catalogCard" aria-label="Nuevo catálogo">
       <h3 id="catalogFormTitle">Nuevo catálogo</h3>
@@ -198,25 +200,18 @@ async function showAdmin() {
       <input type="file" id="files" accept="image/*" multiple><div class="err" data-e="photos"></div>
       <p style="display:flex;gap:.6rem"><button class="btn" id="save">Guardar producto</button><button type="button" class="btn ghost" id="btnClear">Limpiar</button></p>
     </form>
-${catalogCard}
+    ${catalogCard}
     <div class="panel"><h3>Productos (${list.length})</h3>${list.map((p) => {
       const catalogId = catalogOf(p);
       const catalogName = catalogs.find((c) => c.id === catalogId)?.name ?? catalogId;
+      const soldBtn = p.availability === "vendido"
+        ? `<button class="btn ghost" data-unsold="${h(p.id)}">${iconHTML("fi-rr-undo")}Revertir</button>`
+        : `<button class="btn ghost" data-sold="${h(p.id)}">${iconHTML("fi-rr-check")}Marcar vendido</button>`;
       return `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${formatPrice(p.price, APP)} · ${p.availability} · ${h(catalogName)}</small></div>
-      <a class="btn ghost" href="#/producto/${p.id}">Ver</a><button class="btn ghost" data-edit="${p.id}">Editar</button><button class="btn danger" data-del="${p.id}">Borrar</button>${p.availability === "vendido" ? `<button class="btn ghost" data-unsold="${h(p.id)}">Revertir</button>` : `<button class="btn ghost" data-sold="${h(p.id)}">Marcar vendido</button>`}</div>`;
+      <a class="btn ghost" href="#/producto/${p.id}">Ver</a><button class="btn ghost" data-edit="${p.id}">${iconHTML("fi-rr-edit")}Editar</button>${soldBtn}<button class="btn danger" data-del="${p.id}">${iconHTML("fi-rr-trash")}Borrar</button></div>`;
     }).join("") || '<p class="msg">Todavía no hay productos. Crea el primero arriba.</p>'}</div>`;
   bindAdmin(catalogs);
   resetCatalogForm();
-  // RF-12: marcar vendido sin borrar ni editar; revertir a disponible
-  $app.querySelectorAll("[data-sold]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm("¿Marcar este producto como vendido?")) return;
-    try { await store.markSold(b.dataset.sold); toast("Marcado como vendido"); await showAdmin(); }
-    catch (e) { toast(describeError(e)); }
-  }));
-  $app.querySelectorAll("[data-unsold]").forEach((b) => b.addEventListener("click", async () => {
-    try { await store.markAvailable(b.dataset.unsold); toast("Vuelve a disponible"); await showAdmin(); }
-    catch (e) { toast(describeError(e)); }
-  }));
   resetForm();
 }
 
@@ -339,6 +334,15 @@ function bindAdmin(catalogs) {
   $app.querySelectorAll("[data-create-in]").forEach((b) => b.addEventListener("click", () => startNewProduct(b.dataset.createIn)));
   $app.querySelectorAll("[data-edit-catalog]").forEach((b) => b.addEventListener("click", () => editCatalog(b.dataset.editCatalog, catalogs)));
   $app.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => editProduct(b.dataset.edit)));
+  $app.querySelectorAll("[data-sold]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("¿Marcar este producto como vendido? No se borra ni se edita.")) return;
+    try { await store.markSold(b.dataset.sold); toast("Producto marcado como vendido"); await showAdmin(); }
+    catch (e) { toast(describeError(e)); }
+  }));
+  $app.querySelectorAll("[data-unsold]").forEach((b) => b.addEventListener("click", async () => {
+    try { await store.markAvailable(b.dataset.unsold); toast("Producto disponible de nuevo"); await showAdmin(); }
+    catch (e) { toast(describeError(e)); }
+  }));
   $app.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
     if (!confirm("¿Borrar este producto? No se puede deshacer.")) return;
     await store.removeProduct(b.dataset.del); toast("Producto borrado"); showAdmin();
@@ -377,6 +381,6 @@ window.addEventListener("hashchange", render);
 initSettings();
 authM.onAuthStateChanged(auth, (u) => {
   const was = !!user; user = u;
-  document.getElementById("adminLink").textContent = u ? "Panel" : "Admin";
+  document.getElementById("adminLink").innerHTML = `${iconHTML("fi-rr-user")}${u ? "Panel" : "Admin"}`;
   if (was !== !!u || !cache) render();
 });
