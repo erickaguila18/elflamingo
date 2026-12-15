@@ -13,6 +13,7 @@ import { normalizeWhatsapp, resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOG_ID, catalogOf, slugify, uniqueSlug, normalizeIcon, validateCatalog } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
 import { availabilityFor, normalizeStock, resolveStock } from "./stock.js";
+import { missingCatalog } from "./paging.js";
 import {
   DEFAULT_SITE,
   normalizeSite,
@@ -544,6 +545,20 @@ function bindAdmin(catalogs, list, priv) {
   document.getElementById("waSave").addEventListener("click", onSaveContact);
   document.getElementById("catSave").addEventListener("click", () => onSaveCatalog(catalogs));
   document.getElementById("catCancel").addEventListener("click", resetCatalogForm);
+  document.getElementById("orphanAssign")?.addEventListener("click", async () => {
+    const target = catalogs[0];
+    const ids = missingCatalog(list).map((p) => p.id);
+    if (!target || !ids.length) return;
+    if (!confirm(`¿Asignar los productos sin catálogo a ${target.name}?`)) return;
+    const err = document.getElementById("orphanErr");
+    try {
+      const n = await store.assignCatalog(ids, target.id);
+      currentCtx.toast(`${n} producto(s) asignados a ${target.name}`);
+      await showAdmin(currentCtx);
+    } catch (e) {
+      if (err) err.textContent = describeError(e);
+    }
+  });
   ["price", "cost"].forEach((id) => document.getElementById(id).addEventListener("input", updMargin));
   document.getElementById("stock").addEventListener("input", updStockPreview);
   document.getElementById("files").addEventListener("change", async (e) => {
@@ -712,6 +727,15 @@ export async function showAdmin(ctx) {
       <h4>Catálogos existentes</h4>
       <div class="catalog-admin-list">${catalogRows}</div>
     </section>`;
+  // RF-19: productos antiguos sin catalogId; se asignan al primer catálogo.
+  const orphans = missingCatalog(list);
+  const firstCatalog = catalogs[0] ?? null;
+  const orphanCard = `<section class="catalog-form" id="orphanCard" aria-label="Productos sin catálogo">
+      <h3>Productos sin catálogo</h3>
+      <p class="hint" id="orphanCount">${h(`${orphans.length} producto(s) sin catálogo`)}</p>
+      <p class="catalog-form-actions"><button type="button" class="btn" id="orphanAssign"${!orphans.length || !firstCatalog ? " disabled" : ""}>Asignarles ${h(firstCatalog?.name ?? "")}</button></p>
+      <p class="err" id="orphanErr" role="alert"></p>
+    </section>`;
   const createForm = `${createButtons}
     <form class="box" id="pf" novalidate>
       <h3 id="ft">Nuevo producto</h3>
@@ -745,7 +769,7 @@ export async function showAdmin(ctx) {
     ${panel("resumen", activeTab, summaryHTML(summarize(list, priv)))}
     ${panel("crear", activeTab, createForm)}
     ${panel("inventario", activeTab, inventoryPanel)}
-    ${panel("catalogos", activeTab, catalogCard)}
+    ${panel("catalogos", activeTab, catalogCard + orphanCard)}
     ${panel("sitio", activeTab, contactCard + siteCard)}`;
   bindAdmin(catalogs, list, priv);
   fillSiteForm(currentSite);

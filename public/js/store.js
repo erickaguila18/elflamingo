@@ -2,11 +2,58 @@
 import { db, fsM } from "./firebase.js";
 import { availabilityFor, normalizeStock, resolveStock, sellOne as stockSellOne, undoSale } from "./stock.js";
 import { saleWrite } from "./sale.js";
-const { collection, doc, getDocs, getDoc, setDoc, writeBatch, runTransaction, query, orderBy, serverTimestamp } = fsM;
+import { PAGE_SIZE } from "./paging.js";
+const { collection, doc, getDocs, getDoc, setDoc, writeBatch, runTransaction, query, orderBy, where, limit, startAfter, getCountFromServer, serverTimestamp } = fsM;
 
 export async function listProducts() {
   const snap = await getDocs(query(collection(db, "products"), orderBy("createdAt", "desc")));
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+// RF-19: una página de productos (12 por defecto). Con catalogId filtra con
+// where; after es el último documento de la página anterior (startAfter).
+export async function listProductsPage({ catalogId = "", pageSize = PAGE_SIZE, after = null } = {}) {
+  const size = Number.isFinite(pageSize) && pageSize > 0 ? Math.floor(pageSize) : PAGE_SIZE;
+  const constraints = [];
+  if (catalogId) constraints.push(where("catalogId", "==", catalogId));
+  constraints.push(orderBy("createdAt", "desc"));
+  if (after) constraints.push(startAfter(after));
+  constraints.push(limit(size));
+  const snap = await getDocs(query(collection(db, "products"), ...constraints));
+  const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  return {
+    items,
+    cursor: snap.docs.length ? snap.docs[snap.docs.length - 1] : null,
+    done: items.length < size,
+  };
+}
+
+// RF-19: conteos de las tarjetas de catálogo (no leen los documentos).
+export async function countByCatalog(catalogId) {
+  const snap = await getCountFromServer(query(collection(db, "products"), where("catalogId", "==", catalogId)));
+  return snap.data().count;
+}
+
+export async function countAll() {
+  const snap = await getCountFromServer(query(collection(db, "products")));
+  return snap.data().count;
+}
+
+// RF-19: asigna un catálogo a productos antiguos en tandas de 400.
+// Solo actualiza catalogId; devuelve cuántos documentos actualizó.
+export async function assignCatalog(ids, catalogId) {
+  const list = Array.isArray(ids)
+    ? [...new Set(ids.filter((id) => typeof id === "string" && id.trim() !== "").map((id) => id.trim()))]
+    : [];
+  let updated = 0;
+  for (let i = 0; i < list.length; i += 400) {
+    const chunk = list.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const id of chunk) batch.update(doc(db, "products", id), { catalogId });
+    await batch.commit();
+    updated += chunk.length;
+  }
+  return updated;
 }
 
 export async function getProduct(id) {

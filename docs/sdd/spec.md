@@ -77,6 +77,13 @@
   - La red se detecta por el dominio (sin `www` ni `m.`) y muestra su icono; si no se reconoce, icono genérico de enlace.
   - El texto del pie se ve legible sobre cualquier color de fondo (color de texto calculado por contraste WCAG).
   - Si Firestore falla o no hay ajustes, se usan los predeterminados.
+- **RF-19 Catálogo inicial y carga parcial**: la portada carga por tandas para no leer todo el catálogo de golpe.
+  - Al abrir la portada `#/` solo está activo el primer catálogo según el orden (hoy «Juguetes») mientras el visitante no elija otro; «Todos» sigue disponible como opción.
+  - La lista carga 12 productos y el botón «Ver más productos» pide 12 más a Firestore; cuando no hay más, el botón se reemplaza por «No hay más productos».
+  - Si hay texto de búsqueda, precio mínimo o máximo, orden distinto de «recent» u «Ocultar vendidos», se cargan una sola vez los productos del catálogo elegido y el filtrado se hace en el navegador mostrando de 12 en 12 sin nuevas peticiones.
+  - Si el índice de Firestore no existe todavía, la app carga todo y pagina en el navegador sin mostrar error.
+  - Los conteos de las tarjetas de catálogo salen de consultas de conteo y, si fallan, se ocultan.
+  - El panel ofrece asignar el primer catálogo a los productos antiguos que no tienen `catalogId`.
 - **RF-15 Identidad visual e iconos**: todo el sitio usa iconos Uicons (regular rounded) con `aria-hidden` y siempre acompañados de texto o `aria-label`; si el CDN de iconos falla, la app sigue siendo usable; el pie de página incluye la atribución a Uicons; los temas claro y oscuro se mantienen intactos.
   - Los iconos se pintan con `iconHTML(name)` de `icons.js`; el nombre se valida con `normalizeIcon` y un nombre inválido cae en `fi-rr-box`.
   - La hoja de iconos se carga con versión fijada `4.0.0` desde el CDN; la de marcas se usa solo para `fi-brands-*` (por ejemplo, WhatsApp).
@@ -141,6 +148,12 @@
 - Dado el bloque «Redes sociales», cuando se agrega un enlace inválido se muestra un mensaje claro; uno válido se ve con su icono, etiqueta y botón «Quitar»; no se permiten duplicados ni más de 8 (RF-18).
 - Dado que el admin pulsa «Guardar cambios», entonces se guarda `normalizeSite(ajustes)` en `site/settings`, se actualiza el sitio sin recargar con `applySite`, se refresca la caché y se muestra el toast «Sitio actualizado»; un error se muestra con `describeError` (RF-18).
 - Dado que el admin pulsa «Restablecer valores», entonces el formulario carga `DEFAULT_SITE` sin guardar nada hasta pulsar «Guardar cambios» (RF-18).
+- Dada la portada `#/` sin elección del visitante, entonces el catálogo activo es el primero según el orden (hoy «Juguetes») y «Todos» sigue disponible en el selector (RF-19).
+- Dada la lista de la portada, entonces se muestran 12 productos y «Ver más productos» pide 12 más con `startAfter`; al agotarse se muestra «No hay más productos» (RF-19).
+- Dado texto de búsqueda, precio mínimo, precio máximo, orden distinto de «recent» u «Ocultar vendidos», entonces se leen una sola vez los productos del catálogo elegido, se filtran en el navegador y se muestran de 12 en 12 sin nuevas peticiones (RF-19).
+- Dado que el índice compuesto de Firestore no existe, entonces la app carga todo y pagina en el navegador sin mostrar error (RF-19).
+- Dados los conteos de las tarjetas de catálogo, entonces salen de `getCountFromServer`; si la consulta falla, el conteo se oculta sin romper la portada (RF-19).
+- Dados productos antiguos sin `catalogId`, entonces el panel pestaña Catálogos muestra cuántos son y un botón «Asignarles <primer catálogo>» que, tras confirmar, actualiza solo `catalogId` por tandas de 400 y muestra un toast con el número (RF-19).
 
 ## Fuera de alcance (v1)
-Carrito, pagos, múltiples admins, paginación.
+Carrito, pagos, múltiples admins.

@@ -70,6 +70,12 @@
 - [x] T71 `addSocial` en `site-settings.js` con pruebas (URL válida/inválida, red detectada, duplicados, máximo 8) (RF-18)
 - [x] T72 Tarjeta «Apariencia y pie de página» en `admin.js` pestaña Sitio: nombre, texto, tres colores sincronizados con Cuentagotas (`EyeDropper`), vista previa legible, redes, Guardar cambios con `applySite` sin recargar y Restablecer valores (RF-18)
 - [x] T73 Estilos responsive de la tarjeta de sitio con las variables existentes (RF-18)
+- [x] T74 RF-19 «Catálogo inicial y carga parcial» en spec y plan (RF-19)
+- [x] T75 Módulo `paging.js` con pruebas (`PAGE_SIZE`, `defaultCatalogId`, `effectiveCatalogId`, `needsFullLoad`, `mergePage`, `nextShown`, `missingCatalog`) (RF-19)
+- [x] T76 `DEFAULT_FILTERS.catalogId` nulo (sin elegir), `filterProducts` trata null como Todos y `activeFilterCount` no lo cuenta; pruebas (RF-19)
+- [x] T77 `store.js` con `listProductsPage`, `countByCatalog`, `countAll` y `assignCatalog`; pruebas (RF-19)
+- [x] T78 `firestore.indexes.json` (products: catalogId ASC + createdAt DESC), registro en `firebase.json` y sección «Índice de Firestore» en README (RF-19)
+- [x] T79 Tarjeta «Productos sin catálogo» en el panel (Catálogos): conteo, confirmación, `assignCatalog`, toast y refresco (RF-19)
 
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 
