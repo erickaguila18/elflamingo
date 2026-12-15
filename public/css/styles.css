@@ -324,6 +324,24 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);outline-of
 .summary-sub{margin:.35rem 0 0;font-size:.82rem;color:var(--mute)}
 .summary-warn,.summary-note{grid-column:1/-1;margin:0;font-size:.8rem;color:var(--mute)}
 
+/* ---------- Pestañas del panel admin (RF-16) ---------- */
+.admin-head{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin:0 0 .6rem}
+.admin-head h2{margin:0;font-weight:800}
+.admin-tabs{
+  display:flex;gap:.5rem;overflow-x:auto;scrollbar-width:thin;
+  padding:.2rem 0 .65rem;margin:0 0 1.2rem;border-bottom:1px solid var(--line);
+}
+.admin-tab{
+  flex:none;white-space:nowrap;cursor:pointer;
+  padding:.55rem 1rem;border:1.5px solid var(--line);border-radius:999px;
+  background:var(--surface);color:var(--ink);font:inherit;font-weight:600;
+}
+.admin-tab:hover{border-color:var(--blue);color:var(--blue)}
+.admin-tab[aria-selected="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+.admin-panel{min-width:0}
+.inventory-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.75rem;margin:0 0 .4rem}
+.inventory-more{margin:.8rem 0 0}
+
 /* ---------- Contacto de WhatsApp (RF-11) ---------- */
 .contact-card{background:var(--p2)}
 .contact-card h3{margin:0;font-size:.98rem;font-weight:800;color:var(--ink)}
@@ -379,6 +397,8 @@ fieldset.theme-group legend{font-weight:600;padding:0 .4rem}
   .filter-field,.filter-field.filter-grow{min-width:100%}
   .detail{grid-template-columns:1fr;gap:1.5rem}
   .row{grid-template-columns:1fr}
+  .admin-tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .inventory-filters .filter-field{min-width:100%}
   #settings,#filters{max-width:calc(100vw - 1.5rem);padding:1.1rem}
 }
 

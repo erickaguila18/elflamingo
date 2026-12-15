@@ -43,6 +43,15 @@
   - El botón «Filtros» muestra cuántos filtros hay activos (catálogo, precio mínimo, precio máximo, orden distinto de «recent» y «Ocultar vendidos»); el texto de búsqueda no cuenta.
   - Si no hay resultados, se muestra un mensaje y el botón «Limpiar filtros».
   - Filtrar es en el cliente: no se vuelve a leer Firestore y el estado de los filtros se conserva en memoria al navegar.
+- **RF-16 Panel por secciones**: el panel admin se organiza en pestañas con ruta propia: Resumen (`#/admin`), Crear (`#/admin/crear`), Inventario (`#/admin/inventario`), Catálogos (`#/admin/catalogos`) y Sitio (`#/admin/sitio`); `#/admin` equivale a Resumen y una pestaña desconocida cae en Resumen.
+  - Resumen: tarjetas del resumen financiero.
+  - Crear: formulario de crear y editar producto, con los botones «Crear en <catálogo>».
+  - Inventario: lista de productos con selector de catálogo («Todos» + catálogos), búsqueda por nombre y acciones Ver, Editar, Marcar vendido o Revertir y Borrar, mostrando de a 15 con botón «Mostrar más».
+  - Catálogos: tarjeta Nuevo catálogo y la lista de catálogos con Editar.
+  - Sitio: tarjeta Contacto de WhatsApp.
+  - Editar desde Inventario abre la pestaña Crear con el formulario cargado.
+  - Las pestañas usan `role="tablist"`, botones `role="tab"` con `aria-selected` y `aria-controls`, y paneles `role="tabpanel"`; al cambiar de pestaña se actualiza el hash sin recargar los datos.
+  - En móvil las pestañas se desplazan horizontalmente.
 - **RF-15 Identidad visual e iconos**: todo el sitio usa iconos Uicons (regular rounded) con `aria-hidden` y siempre acompañados de texto o `aria-label`; si el CDN de iconos falla, la app sigue siendo usable; el pie de página incluye la atribución a Uicons; los temas claro y oscuro se mantienen intactos.
   - Los iconos se pintan con `iconHTML(name)` de `icons.js`; el nombre se valida con `normalizeIcon` y un nombre inválido cae en `fi-rr-box`.
   - La hoja de iconos se carga con versión fijada `4.0.0` desde el CDN; la de marcas se usa solo para `fi-brands-*` (por ejemplo, WhatsApp).
@@ -85,6 +94,9 @@
 - Dado `iconHTML("x\" onclick=\"")`, entonces el nombre no se inyecta: se usa `fi-rr-box` y el HTML no contiene `onclick` (RF-15).
 - Dado que el CDN de iconos no responde, entonces los botones y enlaces siguen mostrando su texto y la app sigue siendo usable (RF-15).
 - Dado el pie de página, entonces incluye la atribución a Uicons; los temas claro y oscuro conservan contraste y estilos (RF-15).
+- Dada una ruta `#/admin/<pestaña>` válida, entonces la pestaña activa lleva `aria-selected="true"` y su panel es el único visible; una pestaña desconocida o `#/admin` muestra Resumen (RF-16).
+- Dado que el admin cambia de pestaña, entonces el hash se actualiza a la ruta de esa pestaña sin recargar los datos; al recargar la página se conserva la pestaña indicada por la ruta (RF-16).
+- Dado el Inventario, entonces muestra el selector de catálogo, la búsqueda por nombre y los productos de a 15 con el botón «Mostrar más» cuando hay más; Editar desde Inventario abre Crear con el formulario cargado (RF-16).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins, paginación.
