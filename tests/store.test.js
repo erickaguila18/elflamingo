@@ -3,9 +3,23 @@ import assert from "node:assert/strict";
 
 // Mockea firebase.js antes de importar store.js (sin red ni SDK).
 const TS = "__SERVER_TIMESTAMP__"; // centinela de serverTimestamp()
-const DEL = "__DELETE_FIELD__"; // centinela de deleteField()
 
 let calls = [];
+let docs = {};
+
+const refPath = (s) => (typeof s === "string" ? s : s.path);
+const collection = (_db, ...segs) => ({ path: segs.map(refPath).join("/") });
+const doc = (...args) => {
+  if (args.length === 1) return { path: `${args[0].path}/new1`, id: "new1" };
+  const parts = args.slice(1).map(refPath);
+  return { path: parts.join("/"), id: parts[parts.length - 1] };
+};
+
+const snapshot = (ref) => {
+  const exists = Object.prototype.hasOwnProperty.call(docs, ref.path);
+  return { exists: () => exists, data: () => docs[ref.path] };
+};
+
 const fakeBatch = () => ({
   update: (...a) => calls.push(["update", ...a]),
   set: (...a) => calls.push(["set", ...a]),
@@ -13,17 +27,28 @@ const fakeBatch = () => ({
   commit: async () => { calls.push(["commit"]); },
 });
 
+const fakeTx = {
+  get: async (ref) => snapshot(ref),
+  set: (...a) => calls.push(["tx.set", ...a]),
+};
+
 const firestoreStub = {
-  collection: (_db, ...segs) => ({ path: segs.filter((s) => typeof s === "string").join("/") }),
-  doc: (_db, ...segs) => ({ path: segs.filter((s) => typeof s === "string").join("/") }),
-  getDocs: async () => ({ docs: [], forEach: () => {} }),
-  getDoc: async () => ({ exists: () => false, data: () => ({}) }),
+  collection,
+  doc,
+  getDocs: async (ref) => {
+    const list = Object.entries(docs)
+      .filter(([path]) => path.startsWith(`${ref.path}/`) && path.split("/").length === ref.path.split("/").length + 1)
+      .map(([path, data]) => ({ id: path.split("/").pop(), data: () => data }));
+    return { docs: list, forEach: (fn) => list.forEach(fn) };
+  },
+  getDoc: async (ref) => snapshot(ref),
   setDoc: async () => {},
   writeBatch: () => fakeBatch(),
+  runTransaction: async (_db, fn) => fn(fakeTx),
   query: (x) => x,
   orderBy: (...a) => a,
   serverTimestamp: () => TS,
-  deleteField: () => DEL,
+  deleteField: () => "__DELETE_FIELD__",
 };
 
 await mock.module(new URL("../public/js/firebase.js", import.meta.url).href, {
@@ -36,56 +61,140 @@ await mock.module(new URL("../public/js/firebase.js", import.meta.url).href, {
 
 const store = await import("../public/js/store.js");
 
-const FORBIDDEN = ["name", "description", "price", "thumb", "photos", "photoCount", "createdAt", "cost"];
+const reset = (initial = {}) => { calls = []; docs = { ...initial }; };
+const writes = () => calls.filter((c) => c[0] === "tx.set");
+const PRODUCT_KEYS = ["availability", "updatedAt"];
 
-function reset() { calls = []; }
+test("sellOne: transacción; resta stock, suma sold y deriva la disponibilidad", async () => {
+  reset({
+    "products/p1": { availability: "disponible" },
+    "products_private/p1": { cost: 60, stock: 2, sold: 1 },
+  });
 
-test("markSold: batch atómico; products solo availability+updatedAt; soldAt en products_private con merge", async () => {
-  reset();
-  await store.markSold("p1");
+  const ok = await store.sellOne("p1");
+  assert.equal(ok, true);
 
-  const updates = calls.filter((c) => c[0] === "update");
-  const sets = calls.filter((c) => c[0] === "set");
-  assert.equal(updates.length, 1, "un solo batch.update");
-  assert.equal(sets.length, 1, "un solo batch.set");
-  assert.equal(calls.filter((c) => c[0] === "delete").length, 0, "no borra nada");
+  const list = writes();
+  assert.equal(list.length, 2, "escribe los dos documentos");
+  const product = list.find((c) => c[1].path === "products/p1");
+  const priv = list.find((c) => c[1].path === "products_private/p1");
+  assert.ok(product && priv, "products y products_private");
 
-  const [, ref, payload] = updates[0];
-  assert.equal(ref.path, "products/p1", "actualiza products/{id}");
-  assert.deepEqual(payload, { availability: "vendido", updatedAt: TS });
-  for (const k of FORBIDDEN) assert.ok(!(k in payload), `no toca ${k}`);
-
-  const [, privRef, privPayload, options] = sets[0];
-  assert.equal(privRef.path, "products_private/p1", "escribe products_private/{id}");
-  assert.deepEqual(privPayload, { soldAt: TS }, "fecha de venta con serverTimestamp");
-  assert.deepEqual(options, { merge: true }, "merge: true");
-  assert.ok(!("soldAt" in payload), "soldAt nunca en products");
-  for (const k of FORBIDDEN) assert.ok(!(k in privPayload), `no toca ${k}`);
-
-  assert.equal(calls.filter((c) => c[0] === "commit").length, 1, "un solo commit");
-  assert.ok(calls.at(-1)[0] === "commit", "commit al final");
+  assert.deepEqual(Object.keys(product[2]).sort(), PRODUCT_KEYS.sort());
+  assert.deepEqual(product[2], { availability: "disponible", updatedAt: TS });
+  assert.deepEqual(product[3], { merge: true });
+  assert.deepEqual(priv[2], { stock: 1, sold: 2, soldAt: TS });
+  assert.deepEqual(priv[3], { merge: true });
 });
 
-test("markAvailable: vuelve a disponible y limpia soldAt con deleteField() usando merge", async () => {
-  reset();
-  await store.markAvailable("p1");
+test("sellOne: al llegar a 0 con ventas queda vendido", async () => {
+  reset({
+    "products/p1": { availability: "disponible" },
+    "products_private/p1": { cost: 60, stock: 1, sold: 0 },
+  });
 
-  const updates = calls.filter((c) => c[0] === "update");
+  assert.equal(await store.sellOne("p1"), true);
+  const product = writes().find((c) => c[1].path === "products/p1");
+  assert.equal(product[2].availability, "vendido");
+});
+
+test("sellOne: con stock 0 devuelve false sin escribir", async () => {
+  reset({
+    "products/p1": { availability: "disponible" },
+    "products_private/p1": { cost: 60, stock: 0, sold: 3 },
+  });
+
+  assert.equal(await store.sellOne("p1"), false);
+  assert.equal(calls.length, 0);
+});
+
+test("sellOne: sin producto público devuelve false sin escribir", async () => {
+  reset({ "products_private/p1": { cost: 60, stock: 2, sold: 0 } });
+  assert.equal(await store.sellOne("p1"), false);
+  assert.equal(calls.length, 0);
+});
+
+test("sellOne: producto antiguo sin stock se resuelve con legacyStock", async () => {
+  reset({ "products/p1": { availability: "agotado" } });
+  assert.equal(await store.sellOne("p1"), false, "agotado = stock 0");
+  assert.equal(calls.length, 0);
+});
+
+test("undoOne: transacción; suma stock, resta sold y vuelve a disponible", async () => {
+  reset({
+    "products/p1": { availability: "vendido" },
+    "products_private/p1": { cost: 60, stock: 0, sold: 2 },
+  });
+
+  assert.equal(await store.undoOne("p1"), true);
+  const product = writes().find((c) => c[1].path === "products/p1");
+  const priv = writes().find((c) => c[1].path === "products_private/p1");
+  assert.deepEqual(product[2], { availability: "disponible", updatedAt: TS });
+  assert.deepEqual(priv[2], { stock: 1, sold: 1, soldAt: TS });
+});
+
+test("undoOne: con sold 0 devuelve false sin escribir", async () => {
+  reset({
+    "products/p1": { availability: "disponible" },
+    "products_private/p1": { cost: 60, stock: 2, sold: 0 },
+  });
+
+  assert.equal(await store.undoOne("p1"), false);
+  assert.equal(calls.length, 0);
+});
+
+test("saveProduct: deriva availability y conserva sold/soldAt al editar", async () => {
+  reset({
+    "products_private/p1": { cost: 50, stock: 1, sold: 4, soldAt: "ayer" },
+  });
+
+  await store.saveProduct({
+    id: "p1",
+    data: { name: "Bolsa", description: "", price: 100 },
+    cost: 60,
+    stock: 3,
+    photos: ["a"],
+    thumb: "t",
+  });
+
   const sets = calls.filter((c) => c[0] === "set");
-  assert.equal(updates.length, 1);
-  assert.equal(sets.length, 1);
-  assert.equal(calls.filter((c) => c[0] === "delete").length, 0, "no borra el producto");
+  const product = sets.find((c) => c[1].path === "products/p1");
+  const priv = sets.find((c) => c[1].path === "products_private/p1");
+  assert.equal(product[2].availability, "disponible", "stock 3 → disponible");
+  assert.deepEqual(priv[2], { cost: 60, stock: 3 }, "no toca sold ni soldAt");
+  assert.ok(!("sold" in priv[2]));
+  assert.ok(!("soldAt" in priv[2]));
+  assert.ok(!("stock" in product[2]), "stock no va en products");
+  assert.ok(!("sold" in product[2]), "sold no va en products");
+});
 
-  const [, ref, payload] = updates[0];
-  assert.equal(ref.path, "products/p1");
-  assert.deepEqual(payload, { availability: "disponible", updatedAt: TS });
-  for (const k of FORBIDDEN) assert.ok(!(k in payload), `no toca ${k}`);
+test("saveProduct: stock 0 con sold > 0 publica vendido", async () => {
+  reset({ "products_private/p1": { cost: 50, stock: 1, sold: 2 } });
+  await store.saveProduct({ id: "p1", data: { price: 100 }, cost: 50, stock: 0, photos: ["a"], thumb: "t" });
+  const product = calls.filter((c) => c[0] === "set").find((c) => c[1].path === "products/p1");
+  assert.equal(product[2].availability, "vendido");
+});
 
-  const [, privRef, privPayload, options] = sets[0];
-  assert.equal(privRef.path, "products_private/p1");
-  assert.deepEqual(privPayload, { soldAt: DEL }, "soldAt: deleteField()");
-  assert.deepEqual(options, { merge: true }, "merge: true");
-  assert.ok(!("soldAt" in payload), "soldAt nunca en products");
+test("saveProduct: al crear inicializa sold en 0 y deriva la disponibilidad", async () => {
+  reset();
+  await store.saveProduct({ data: { price: 100 }, cost: 50, stock: 2, photos: ["a"], thumb: "t" });
+  const sets = calls.filter((c) => c[0] === "set");
+  const product = sets.find((c) => c[1].path === "products/new1");
+  const priv = sets.find((c) => c[1].path === "products_private/new1");
+  assert.equal(product[2].availability, "disponible");
+  assert.deepEqual(priv[2], { cost: 50, stock: 2, sold: 0 });
+});
 
-  assert.equal(calls.filter((c) => c[0] === "commit").length, 1);
+test("listPrivate: devuelve {id: {cost, stock, sold}} y listCosts sigue siendo alias", async () => {
+  reset({
+    "products_private/a": { cost: 60, stock: 3, sold: 2 },
+    "products_private/b": { cost: 150, stock: 0, sold: 1 },
+  });
+
+  const expected = {
+    a: { cost: 60, stock: 3, sold: 2 },
+    b: { cost: 150, stock: 0, sold: 1 },
+  };
+  assert.deepEqual(await store.listPrivate(), expected);
+  assert.deepEqual(await store.listCosts(), expected);
 });

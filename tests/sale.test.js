@@ -1,15 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { soldUpdate, availableUpdate } from "../public/js/sale.js";
+import { saleWrite, stockWrite } from "../public/js/sale.js";
 
-// Valores falsos para ts y del: la forma del payload no debe depender del valor.
+// La forma del payload no debe depender del valor de ts.
 const FALSY = [undefined, null, false, 0, "", NaN];
 
-// Intención preservada de tests/store.test.js (sin mock.module):
-// - products/{id}: SOLO availability + updatedAt.
-// - nunca se tocan name, description, price, thumb, fotos/photos ni campos privados.
-// - soldAt vive SOLO en products_private; nunca en products.
-// - availableUpdate limpia soldAt con el valor de borrado (deleteField()).
 const PRODUCT_KEYS = ["availability", "updatedAt"];
 const NEVER_IN_PRODUCT = [
   "name",
@@ -21,60 +16,80 @@ const NEVER_IN_PRODUCT = [
   "photoCount",
   "createdAt",
   "cost",
+  "stock",
+  "sold",
   "soldAt",
 ];
-const NEVER_IN_PRIV = ["name", "description", "price", "thumb", "photos", "fotos", "photoCount", "createdAt", "cost"];
 
 function assertSameValue(actual, expected, msg) {
   assert.ok(Object.is(actual, expected), msg ?? `esperado ${String(expected)}, recibido ${String(actual)}`);
 }
 
-function assertProductOnlyAvailabilityAndUpdatedAt(product, availability, ts) {
+function assertPublicProduct(product, availability, ts) {
+  assert.deepEqual(Object.keys(product).sort(), [...PRODUCT_KEYS].sort(), "product solo tiene availability y updatedAt");
   assert.equal(product.availability, availability);
   assertSameValue(product.updatedAt, ts, "updatedAt debe ser exactamente ts");
-  assert.deepEqual(Object.keys(product).sort(), [...PRODUCT_KEYS].sort(), "product solo tiene availability y updatedAt");
   for (const key of NEVER_IN_PRODUCT) {
     assert.ok(!(key in product), `no debe haber ${key} en product`);
   }
-  assert.ok(!("soldAt" in product), "soldAt nunca en product");
 }
 
-test("soldUpdate(ts): products solo availability=vendido+updatedAt=ts; soldAt solo en priv con ts", () => {
+/* ---------- saleWrite ---------- */
+
+test("saleWrite: disponibilidad derivada de stock/sold y piezas en priv con soldAt", () => {
+  assert.deepEqual(saleWrite({ stock: 3, sold: 2 }, "ts"), {
+    product: { availability: "disponible", updatedAt: "ts" },
+    priv: { stock: 3, sold: 2, soldAt: "ts" },
+  });
+  assert.deepEqual(saleWrite({ stock: 1, sold: 0 }, "ts"), {
+    product: { availability: "disponible", updatedAt: "ts" },
+    priv: { stock: 1, sold: 0, soldAt: "ts" },
+  });
+  assert.deepEqual(saleWrite({ stock: 0, sold: 1 }, "ts"), {
+    product: { availability: "vendido", updatedAt: "ts" },
+    priv: { stock: 0, sold: 1, soldAt: "ts" },
+  });
+  assert.deepEqual(saleWrite({ stock: 0, sold: 0 }, "ts"), {
+    product: { availability: "agotado", updatedAt: "ts" },
+    priv: { stock: 0, sold: 0, soldAt: "ts" },
+  });
+});
+
+test("saleWrite: el producto público nunca recibe stock, sold ni soldAt", () => {
   for (const ts of FALSY) {
-    const { product, priv } = soldUpdate(ts);
-
-    assertProductOnlyAvailabilityAndUpdatedAt(product, "vendido", ts);
-
-    assert.deepEqual(Object.keys(priv), ["soldAt"], "priv solo tiene soldAt");
+    const { product, priv } = saleWrite({ stock: 2, sold: 5 }, ts);
+    assertPublicProduct(product, "disponible", ts);
+    assert.deepEqual(Object.keys(priv).sort(), ["sold", "soldAt", "stock"]);
+    assert.equal(priv.stock, 2);
+    assert.equal(priv.sold, 5);
     assertSameValue(priv.soldAt, ts, "soldAt debe ser exactamente ts");
-    assert.ok(!("soldAt" in product), "soldAt está solo en priv y nunca en product");
-    for (const key of NEVER_IN_PRIV) {
-      assert.ok(!(key in priv), `no debe haber ${key} en priv`);
-    }
   }
 });
 
-test("availableUpdate(ts, del): products solo availability=disponible+updatedAt=ts; soldAt=del solo en priv", () => {
+/* ---------- stockWrite ---------- */
+
+test("stockWrite: guarda stock y sold sin tocar soldAt", () => {
+  assert.deepEqual(stockWrite(3, 2, "ts"), {
+    product: { availability: "disponible", updatedAt: "ts" },
+    priv: { stock: 3, sold: 2 },
+  });
+  assert.deepEqual(stockWrite(0, 0, "ts"), {
+    product: { availability: "agotado", updatedAt: "ts" },
+    priv: { stock: 0, sold: 0 },
+  });
+  assert.deepEqual(stockWrite(0, 4, "ts"), {
+    product: { availability: "vendido", updatedAt: "ts" },
+    priv: { stock: 0, sold: 4 },
+  });
+});
+
+test("stockWrite: el producto público no recibe piezas y priv no toca soldAt", () => {
   for (const ts of FALSY) {
-    for (const del of FALSY) {
-      const { product, priv } = availableUpdate(ts, del);
-
-      assertProductOnlyAvailabilityAndUpdatedAt(product, "disponible", ts);
-
-      assert.deepEqual(Object.keys(priv), ["soldAt"], "priv solo tiene soldAt");
-      assertSameValue(priv.soldAt, del, "availableUpdate pone soldAt con el valor de borrado (del)");
-      assert.ok(!("soldAt" in product), "soldAt está solo en priv y nunca en product");
-      for (const key of NEVER_IN_PRIV) {
-        assert.ok(!(key in priv), `no debe haber ${key} en priv`);
-      }
-    }
+    const { product, priv } = stockWrite(5, 1, ts);
+    assertPublicProduct(product, "disponible", ts);
+    assert.deepEqual(Object.keys(priv).sort(), ["sold", "stock"]);
+    assert.equal(priv.stock, 5);
+    assert.equal(priv.sold, 1);
+    assert.ok(!("soldAt" in priv), "soldAt no se toca");
   }
-});
-
-test("availableUpdate: soldAt usa el valor de borrado, no el timestamp", () => {
-  const ts = "ts-falso";
-  const del = "__DELETE_FIELD__";
-  const { priv } = availableUpdate(ts, del);
-  assert.equal(priv.soldAt, del);
-  assert.notEqual(priv.soldAt, ts);
 });

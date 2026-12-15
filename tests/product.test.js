@@ -7,13 +7,14 @@ const fields = {
   description: "  Hecha a mano  ",
   price: "350",
   cost: "150",
-  availability: "disponible",
+  stock: "3",
 };
 
 test("recorta name y description y convierte price/cost con parsePrice", () => {
   assert.deepEqual(buildProduct(fields), {
-    data: { name: "Bolsa tejida", description: "Hecha a mano", price: 350, availability: "disponible" },
+    data: { name: "Bolsa tejida", description: "Hecha a mano", price: 350 },
     cost: 150,
+    stock: 3,
   });
 });
 
@@ -38,21 +39,33 @@ test("name y description solo sin espacios sobrantes, sin tocar el resto", () =>
   assert.equal(r.data.description, "línea\n\nsigue");
 });
 
-test("preserva availability tal cual", () => {
-  assert.equal(buildProduct({ ...fields, availability: "agotado" }).data.availability, "agotado");
+test("existencias: entero ≥ 0; vacío al crear equivale a 1", () => {
+  assert.equal(buildProduct({ ...fields, stock: "0" }).stock, 0);
+  assert.equal(buildProduct({ ...fields, stock: 0 }).stock, 0);
+  assert.equal(buildProduct({ ...fields, stock: "12" }).stock, 12);
+  assert.equal(buildProduct({ ...fields, stock: "" }).stock, 1);
+  assert.equal(buildProduct({ ...fields, stock: undefined }).stock, 1);
+  assert.equal(buildProduct({ ...fields, stock: "  " }).stock, 1);
 });
 
-test("data no incluye cost (precio de inversión fuera de products)", () => {
+test("existencias inválidas quedan null para que validateProduct las rechace", () => {
+  for (const stock of ["2.5", "-1", "abc", 2.5, -3]) {
+    assert.equal(buildProduct({ ...fields, stock }).stock, null, `stock inválido: ${String(stock)}`);
+  }
+});
+
+test("data no incluye cost ni availability (precios privados y estado derivado)", () => {
   const r = buildProduct(fields);
   assert.ok(!("cost" in r.data));
-  assert.deepEqual(Object.keys(r.data).sort(), ["availability", "description", "name", "price"]);
-  assert.deepEqual(Object.keys(r).sort(), ["cost", "data"]);
+  assert.ok(!("availability" in r.data));
+  assert.deepEqual(Object.keys(r.data).sort(), ["description", "name", "price"]);
+  assert.deepEqual(Object.keys(r).sort(), ["cost", "data", "stock"]);
 });
 
 test("incluye catalogId cuando viene en los campos", () => {
   const r = buildProduct({ ...fields, catalogId: "  perfumes  " });
   assert.equal(r.data.catalogId, "perfumes");
-  assert.deepEqual(Object.keys(r.data).sort(), ["availability", "catalogId", "description", "name", "price"]);
+  assert.deepEqual(Object.keys(r.data).sort(), ["catalogId", "description", "name", "price"]);
 });
 
 test("acepta catalogId como segundo argumento y no incluye vacíos", () => {

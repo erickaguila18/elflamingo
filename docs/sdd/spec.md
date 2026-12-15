@@ -5,7 +5,7 @@
 - **RF-01 Catálogo**: el visitante ve una galería con foto, nombre, precio y etiqueta «Agotado» si aplica.
 - **RF-02 Búsqueda**: filtra por nombre en el cliente, sin recargar.
 - **RF-03 Detalle**: al hacer clic en un item ve nombre, descripción, precio, disponibilidad y todas sus fotos (1 a 4) con selector de miniaturas.
-- **RF-04 Alta/edición/borrado**: el admin gestiona productos con: nombre, descripción, precio al público, precio de inversión, 1 a 4 fotos, disponibilidad (`disponible` | `agotado`).
+- **RF-04 Alta/edición/borrado**: el admin gestiona productos con: nombre, descripción, precio al público, precio de inversión, existencias (`stock` entero ≥ 0, por defecto 1) y 1 a 4 fotos, dentro de un catálogo. La disponibilidad no la elige el admin: se deriva de las existencias (RF-17).
 - **RF-05 Margen**: el panel muestra el margen % = (precio − inversión) / precio.
 - **RF-06 Privacidad**: el precio de inversión solo lo lee el admin.
 - **RF-07 Enlace directo**: `#/producto/:id` es compartible.
@@ -16,18 +16,28 @@
   - El mensaje nunca incluye el precio de inversión.
   - El mensaje usa la palabra «producto» (nunca «juguete») para servir a cualquier catálogo.
 - **RF-09 Configuración**: el visitante puede elegir tema Sistema, Claro u Oscuro desde un botón de configuración.
-- **RF-10 Resumen del panel admin**: el admin ve el total de productos (con disponibles, agotados y vendidos), la inversión total, el valor de venta total y la ganancia estimada con su margen %. Cada producto cuenta como 1 unidad (no hay campo de cantidad). El resumen solo se ve con sesión de admin; la inversión proviene de `products_private`, que solo el admin puede leer. Solo los productos con precio numérico válido y costo numérico válido entran en los cálculos de dinero; los productos sin costo registrado (o con costo inválido) no entran y se informa cuántos hay. ganancia = valor de venta − inversión; margen % = ganancia / valor de venta * 100 redondeado a 1 decimal (no se muestra si el valor de venta es 0); importes redondeados a 2 decimales. La lógica vive en el módulo puro `stats.js` (`summarize`) y los costos se leen con `listCosts()` de `store.js`. Además de la ganancia estimada total, el resumen separa la ganancia realizada (`realizedProfit`, profit de los productos `vendido`) de la ganancia por realizar (`pendingProfit`, profit de los productos `disponible` y `agotado`); `sold` cuenta los productos vendidos; `byAvailability` tiene las cubetas `disponible`, `agotado` y `vendido`, y cualquier estado distinto de `disponible` y `vendido` va a `agotado`. `investment`, `salesValue`, `profit` y `marginPct` siguen incluyendo todos los productos con precio y costo válidos.
-  - Presentación (T24): el admin ve el resumen arriba del panel, bajo el título «Panel» y antes del formulario, en cuatro tarjetas «Productos» (total con «N disponibles · N agotados · N vendidos»), «Inversión total», «Valor de venta» y «Ganancia estimada» (ganancia estimada total; debajo «Realizada: X · Por realizar: Y» con `realizedProfit`/`pendingProfit` formateados con `formatPrice`; «Margen: X%» solo si `marginPct` no es null); importes con `formatPrice`; si `withoutCost > 0` se informa «N producto(s) sin costo registrado, no incluidos en los importes»; nota «Se cuenta 1 unidad por producto»; la ganancia se pinta en `--ok` si es positiva y `--bad` si es negativa; HTML por `summaryHTML` en `views.js`; todo texto dinámico por `escapeHtml`.
+- **RF-10 Resumen del panel admin**: el admin ve el total de productos (con disponibles, agotados y vendidos), las piezas en existencia, las piezas vendidas, la inversión total, el valor de venta total y la ganancia estimada con su margen %. Cada producto tiene existencias `stock` y un contador privado de piezas vendidas `sold` (ver RF-17). El resumen solo se ve con sesión de admin; los datos de existencias e inversión provienen de `products_private`, que solo el admin puede leer. Solo los productos con precio numérico válido y costo numérico válido entran en los cálculos de dinero; los productos sin costo registrado (o con costo inválido) no entran y se informa cuántos hay. Los cálculos son por unidades:
+  - inversión = suma de costo × (stock + sold)
+  - valor de venta = suma de precio × (stock + sold)
+  - ganancia realizada = suma de (precio − costo) × sold
+  - ganancia por realizar = suma de (precio − costo) × stock
+  - ganancia estimada = realizada + por realizar
+  - margen % = ganancia estimada / valor de venta * 100 redondeado a 1 decimal (no se muestra si el valor de venta es 0)
+  - importes redondeados a 2 decimales.
+
+  La lógica vive en el módulo puro `stats.js` (`summarize`) y los datos privados se leen con `listPrivate()` de `store.js` (alias `listCosts`). `stockUnits` es la suma de `stock` y `soldUnits` la suma de `sold` (todos los productos, tengan o no costo). `sold` cuenta los productos con disponibilidad derivada `vendido`; `byAvailability` cuenta productos por disponibilidad derivada en las cubetas `disponible`, `agotado` y `vendido`. `investment`, `salesValue`, `profit` y `marginPct` incluyen todos los productos con precio y costo válidos.
+  - Presentación (T24): el admin ve el resumen arriba del panel, bajo el título «Panel» y antes del formulario, en cuatro tarjetas «Productos» (total con «N productos» y debajo «M piezas en existencia · K vendidas»), «Inversión total», «Valor de venta» y «Ganancia estimada» (ganancia estimada total; debajo «Realizada: X · Por realizar: Y» con `realizedProfit`/`pendingProfit` formateados con `formatPrice`; «Margen: X%» solo si `marginPct` no es null); importes con `formatPrice`; si `withoutCost > 0` se informa «N producto(s) sin costo registrado, no incluidos en los importes»; nota «Importes calculados con existencias y piezas vendidas»; la ganancia se pinta en `--ok` si es positiva y `--bad` si es negativa; HTML por `summaryHTML` en `views.js`; todo texto dinámico por `escapeHtml`.
 - **RF-11 Contacto de WhatsApp configurable**: El admin configura el número de WhatsApp en el panel; se guarda en Firestore (colección `site`, documento `contact`, campo `whatsapp`) y de ahí lo lee el catálogo público; si no hay número guardado se usa el de `config.js`.
   - Un número inválido se rechaza con mensaje claro.
   - El visitante sin sesión puede leer el número pero no escribirlo.
   - Tras guardar, el botón del detalle usa el número nuevo.
-- **RF-12 Estado vendido**: el admin puede marcar un producto como vendido sin eliminarlo ni editarlo, y puede revertirlo. Disponibilidad: `disponible` | `agotado` | `vendido`.
+- **RF-12 Estado vendido**: el estado vendido es consecuencia de las existencias (RF-17); el admin registra y revierte ventas sin borrar ni editar el producto. Disponibilidad derivada: `disponible` | `agotado` | `vendido`.
 
-  - Dado un producto disponible o agotado, cuando el admin pulsa «Marcar vendido» y confirma, entonces su disponibilidad pasa a «vendido» sin modificar nombre, descripción, precios ni fotos, y el producto no se borra.
+  - Dado un producto con `stock > 0`, cuando el admin pulsa «Registrar venta» y confirma, entonces una transacción resta 1 a `stock` y suma 1 a `sold`; al llegar `stock` a 0 con `sold > 0`, la disponibilidad pública pasa a «vendido». No cambia nombre, descripción, precios ni fotos, y el producto no se borra.
+  - Dado un producto con `sold > 0`, cuando el admin pulsa «Revertir venta», entonces una transacción suma 1 a `stock` y resta 1 a `sold`, y la disponibilidad se vuelve a derivar (disponible si `stock > 0`).
+  - Con `stock = 0` no se puede registrar una venta; con `sold = 0` no se puede revertir. En ambos casos la operación devuelve `false` sin escribir.
   - Dado un producto vendido, el catálogo lo muestra con la etiqueta «Vendido» y el detalle indica «Este producto ya fue vendido», sin botón de WhatsApp.
-  - Dado un producto vendido, el admin puede pulsar «Revertir» y vuelve a «disponible».
-  - La fecha de venta se guarda solo en `products_private`, nunca en `products`.
+  - La fecha de venta (`soldAt`) se guarda solo en `products_private`, nunca en `products`; `stock` y `sold` tampoco viven en `products`.
 - **RF-13 Múltiples catálogos**: cada producto pertenece a un catálogo (campo `catalogId`); cada catálogo tiene su página `#/c/<id>`; la portada `#/` muestra todos; los productos sin `catalogId` se consideran del catálogo «juguetes»; el admin puede crear catálogos nuevos y al crear un producto elige «Crear en <catálogo>».
   - Los catálogos de fábrica (`juguetes`, `perfumes`, `herramientas`) existen siempre; los catálogos remotos con el mismo `id` los sobrescriben (nombre, icono y orden) y los nuevos se agregan.
   - Los catálogos se ordenan por `order` y luego por `name`; se ignoran entradas inválidas.
@@ -52,6 +62,13 @@
   - Editar desde Inventario abre la pestaña Crear con el formulario cargado.
   - Las pestañas usan `role="tablist"`, botones `role="tab"` con `aria-selected` y `aria-controls`, y paneles `role="tabpanel"`; al cambiar de pestaña se actualiza el hash sin recargar los datos.
   - En móvil las pestañas se desplazan horizontalmente.
+- **RF-17 Existencias**: cada producto tiene `stock` (entero ≥ 0, por defecto 1 al crear, editable al crear y después) y un contador privado `sold` de piezas vendidas.
+  - Disponibilidad derivada: `stock > 0` es «disponible»; `stock = 0` con `sold > 0` es «vendido»; `stock = 0` con `sold = 0` es «agotado».
+  - «Registrar venta» resta 1 a `stock` y suma 1 a `sold`; no se puede con `stock = 0`.
+  - «Revertir venta» suma 1 a `stock` y resta 1 a `sold`; no se puede con `sold = 0`.
+  - Productos antiguos sin `stock`: «disponible» equivale a `{stock: 1, sold: 0}`; «agotado» a `{stock: 0, sold: 0}`; «vendido» a `{stock: 0, sold: 1}`.
+  - `stock` y `sold` viven solo en `products_private`; el público ve únicamente `availability`.
+  - La lógica pura vive en `stock.js` (`normalizeStock`, `availabilityFor`, `legacyStock`, `resolveStock`, `sellOne`, `undoSale`).
 - **RF-15 Identidad visual e iconos**: todo el sitio usa iconos Uicons (regular rounded) con `aria-hidden` y siempre acompañados de texto o `aria-label`; si el CDN de iconos falla, la app sigue siendo usable; el pie de página incluye la atribución a Uicons; los temas claro y oscuro se mantienen intactos.
   - Los iconos se pintan con `iconHTML(name)` de `icons.js`; el nombre se valida con `normalizeIcon` y un nombre inválido cae en `fi-rr-box`.
   - La hoja de iconos se carga con versión fijada `4.0.0` desde el CDN; la de marcas se usa solo para `fi-brands-*` (por ejemplo, WhatsApp).
@@ -70,11 +87,16 @@
 - Dada la preferencia "Oscuro" o "Claro", cuando se recarga la página, entonces se conserva sin parpadeo de color (RF-09).
 - Dado que localStorage no está disponible, entonces la app funciona con el tema "Sistema" y sin errores (RF-09).
 - Dada cualquier ruta, el enlace Admin y el botón de configuración permanecen alineados a la derecha del encabezado, con o sin buscador.
-- Dado el producto A (precio 100, costo 60, disponible) y el producto B (precio 200, costo 150, agotado), entonces el resumen muestra 2 productos, inversión 210, valor de venta 300, ganancia 90 y margen 30% (RF-10).
+- Dados el producto A (precio 100, costo 60, stock 1) y el producto B (precio 200, costo 150, stock 0, sold 0), entonces el resumen muestra 2 productos, 1 pieza en existencia, inversión 60, valor de venta 100, ganancia 40 y margen 40% (RF-10 + RF-17).
 - Dados el producto A (precio 100, costo 60, disponible) y el B (precio 200, costo 150, vendido), el resumen muestra 2 productos (1 disponible, 0 agotados, 1 vendido), ganancia realizada 50, ganancia por realizar 40 y ganancia estimada total 90 (RF-10 + RF-12).
+- Dados el producto A (precio 100, costo 60, stock 3, sold 2) y el producto B (precio 200, costo 150, stock 0, sold 1), entonces el resumen muestra 3 piezas en existencia, 3 piezas vendidas, inversión 5×60 + 1×150 = 450, valor de venta 5×100 + 1×200 = 700, ganancia realizada 2×40 + 1×50 = 130, ganancia por realizar 3×40 = 120, ganancia estimada 250 y margen 35,7% (RF-10 + RF-17).
+- Dado un producto antiguo sin `stock` en `products_private`, entonces su disponibilidad se interpreta con la equivalencia de `legacyStock` (disponible → stock 1/sold 0; agotado → stock 0/sold 0; vendido → stock 0/sold 1) y el resumen sigue calculando por unidades (RF-10 + RF-17).
+- Dado un producto con `stock` 0, entonces «Registrar venta» no cambia el estado; dado un producto con `sold` 0, entonces «Revertir venta» no cambia el estado (RF-17).
+- Dado el formulario Crear, entonces muestra «Existencias» (entero ≥ 0, inicio 1), debajo «Se publicará como: Disponible/Agotado» según el stock, y no hay selector de disponibilidad; al editar carga `stock` y `sold` con `resolveStock` (RF-04 + RF-17).
+- Dado el Inventario, entonces cada fila muestra «Existencias: N · Vendidas: K» y los botones «Registrar venta» / «Revertir venta», deshabilitados con `stock = 0` / `sold = 0`; una venta muestra el toast «Venta registrada» y una reversión «Venta revertida», y ambas refrescan lista y resumen; si `sellOne`/`undoOne` devuelven `false`, se informa «No se pudo registrar» sin romper la vista (RF-10 + RF-12 + RF-17).
 - Dado un producto sin costo registrado (o con costo inválido, p. ej. NaN o texto), entonces no entra en los cálculos de dinero y se informa cuántos hay así (RF-10).
 - Dado un catálogo vacío, entonces todos los totales son 0 y el margen no se muestra (RF-10).
-- Dado el panel admin, cuando se abre, entonces bajo el título «Panel» y antes del formulario aparecen las tarjetas «Productos», «Inversión total», «Valor de venta» y «Ganancia estimada» con los totales de `summarize(list, costs)`, con productos y costos cargados en paralelo con `Promise.all([products(), store.listCosts()])`, y se recalcula al volver a ejecutar `showAdmin` tras guardar o borrar (RF-10).
+- Dado el panel admin, cuando se abre, entonces bajo el título «Panel» y antes del formulario aparecen las tarjetas «Productos», «Inversión total», «Valor de venta» y «Ganancia estimada» con los totales de `summarize(list, priv)`, con productos y datos privados cargados en paralelo con `Promise.all([products(), store.listPrivate()])`, y se recalcula al volver a ejecutar `showAdmin` tras guardar, borrar o mover existencias (RF-10).
 - Dado un producto vendido, entonces la galería lo marca con «Vendido», el detalle dice «Este producto ya fue vendido» y no muestra botón de WhatsApp (RF-12).
 - Dado un enlace `#/c/<id>` con un catálogo inexistente, entonces se muestra «Catálogo no encontrado» (RF-13).
 - Dados los catálogos de fábrica, cuando el admin crea uno nuevo, entonces `juguetes`, `perfumes` y `herramientas` siguen existiendo (RF-13).
