@@ -66,6 +66,10 @@
 - [x] T67 `index.html`: `#brandName` en el encabezado y pie `#siteFooter` con `#footerText`, `#footerSocials` y atribución Uicons aparte (RF-18)
 - [x] T68 `socialsHTML` en `views.js` + pruebas (enlaces seguros, iconos por red, `aria-label`, escape) (RF-18)
 - [x] T69 `applySite` en `app.js` (título, nombre, pie y variables CSS; caché primero y Firestore después; pie oculto en el panel) y estilos con variables y respaldo (RF-18)
+- [x] T70 Criterios de RF-18 en spec y plan para editar los ajustes del sitio desde la pestaña Sitio del panel (RF-18)
+- [x] T71 `addSocial` en `site-settings.js` con pruebas (URL válida/inválida, red detectada, duplicados, máximo 8) (RF-18)
+- [x] T72 Tarjeta «Apariencia y pie de página» en `admin.js` pestaña Sitio: nombre, texto, tres colores sincronizados con Cuentagotas (`EyeDropper`), vista previa legible, redes, Guardar cambios con `applySite` sin recargar y Restablecer valores (RF-18)
+- [x] T73 Estilos responsive de la tarjeta de sitio con las variables existentes (RF-18)
 
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

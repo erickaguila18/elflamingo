@@ -1,7 +1,7 @@
 import { auth, authM } from "./firebase.js";
 import * as store from "./store.js";
 import { parseRoute, ADMIN_TABS } from "./router.js";
-import { summaryHTML } from "./views.js";
+import { summaryHTML, socialsHTML } from "./views.js";
 import { summarize } from "./stats.js";
 import { escapeHtml as h, formatPrice, availabilityLabel } from "./format.js";
 import { APP } from "./config.js";
@@ -13,11 +13,32 @@ import { normalizeWhatsapp, resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOG_ID, catalogOf, slugify, uniqueSlug, normalizeIcon, validateCatalog } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
 import { availabilityFor, normalizeStock, resolveStock } from "./stock.js";
+import {
+  DEFAULT_SITE,
+  normalizeSite,
+  normalizeHex,
+  addSocial,
+  detectNetwork,
+  readableTextColor,
+  loadSiteCache,
+  saveSiteCache,
+} from "./site-settings.js";
 
 /* RF-16: estado interno del panel admin. */
 let currentCtx = null;
 let photos = [], editId = null, editingCatalogId = null, editSold = 0;
 let inventoryCatalog = "", inventoryQuery = "", inventoryLimit = 15;
+let siteSocials = [];
+
+const SITE_COLORS = [
+  { siteKey: "mainColor", label: "Principal", colorId: "siteMainColor", hexId: "siteMainHex", eyeId: "siteMainEye", errId: "siteMainHexErr" },
+  { siteKey: "headerColor", label: "Encabezado", colorId: "siteHeaderColor", hexId: "siteHeaderHex", eyeId: "siteHeaderEye", errId: "siteHeaderHexErr" },
+  { siteKey: "footerColor", label: "Pie", colorId: "siteFooterColor", hexId: "siteFooterHex", eyeId: "siteFooterEye", errId: "siteFooterHexErr" },
+];
+
+function siteStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
 const INVENTORY_PAGE = 15;
 
 const TAB_LABELS = { resumen: "Resumen", crear: "Crear", inventario: "Inventario", catalogos: "Catálogos", sitio: "Sitio" };
@@ -80,6 +101,240 @@ async function onSaveContact() {
 
 const f = () => document.getElementById("pf");
 const fv = (id) => document.getElementById(id).value;
+
+/* RF-18: ajustes del sitio en la pestaña Sitio del panel. */
+function siteColorValue(info, fallback) {
+  const hexInput = document.getElementById(info.hexId);
+  const valid = normalizeHex(hexInput?.value);
+  if (valid) return valid;
+  const picker = document.getElementById(info.colorId);
+  return normalizeHex(picker?.value) || fallback;
+}
+
+function updateSitePreview() {
+  const preview = document.getElementById("sitePreview");
+  if (!preview) return;
+  const name = (document.getElementById("siteName")?.value ?? "").trim() || DEFAULT_SITE.siteName;
+  const footerText = document.getElementById("siteFooterText")?.value ?? "";
+  const main = siteColorValue(SITE_COLORS[0], DEFAULT_SITE.mainColor);
+  const headerColor = siteColorValue(SITE_COLORS[1], DEFAULT_SITE.headerColor);
+  const footerColor = siteColorValue(SITE_COLORS[2], DEFAULT_SITE.footerColor);
+
+  const header = document.getElementById("sitePreviewHeader");
+  if (header) {
+    header.style.background = headerColor;
+    header.style.color = readableTextColor(headerColor);
+  }
+  const brand = document.getElementById("sitePreviewBrand");
+  if (brand) brand.textContent = name;
+  const btn = document.getElementById("sitePreviewBtn");
+  if (btn) {
+    btn.style.background = main;
+    btn.style.color = readableTextColor(main);
+  }
+  const footer = document.getElementById("sitePreviewFooter");
+  if (footer) {
+    footer.style.background = footerColor;
+    footer.style.color = readableTextColor(footerColor);
+  }
+  const footerP = document.getElementById("sitePreviewFooterText");
+  if (footerP) footerP.textContent = footerText;
+  const previewSocials = document.getElementById("sitePreviewSocials");
+  if (previewSocials) previewSocials.innerHTML = socialsHTML(siteSocials);
+}
+
+function renderSiteSocials() {
+  const list = document.getElementById("socialList");
+  if (!list) return;
+  list.innerHTML = siteSocials.length
+    ? siteSocials.map((url, i) => {
+      const net = detectNetwork(url);
+      return `<div class="social-row">
+        <span class="social-row-icon">${iconHTML(net.icon)}</span>
+        <span class="social-row-text"><strong>${h(net.label)}</strong><small>${h(url)}</small></span>
+        <button type="button" class="btn ghost" data-remove-social="${i}" aria-label="Quitar ${h(net.label)}">Quitar</button>
+      </div>`;
+    }).join("")
+    : '<p class="hint">Aún no hay redes sociales.</p>';
+  updateSitePreview();
+}
+
+function setSiteColor(info, hex) {
+  const normalized = normalizeHex(hex);
+  if (!normalized) return;
+  const colorInput = document.getElementById(info.colorId);
+  const hexInput = document.getElementById(info.hexId);
+  const err = document.getElementById(info.errId);
+  if (colorInput) colorInput.value = normalized;
+  if (hexInput) hexInput.value = normalized;
+  if (err) err.textContent = "";
+}
+
+function fillSiteForm(raw) {
+  const site = normalizeSite(raw);
+  const name = document.getElementById("siteName");
+  const footerText = document.getElementById("siteFooterText");
+  if (name) name.value = site.siteName;
+  if (footerText) footerText.value = site.footerText;
+  for (const info of SITE_COLORS) {
+    setSiteColor(info, site[info.siteKey]);
+    const err = document.getElementById(info.errId);
+    if (err) err.textContent = "";
+  }
+  siteSocials = [...site.socials];
+  const urlInput = document.getElementById("socialUrl");
+  if (urlInput) urlInput.value = "";
+  const socialErr = document.getElementById("socialErr");
+  if (socialErr) socialErr.textContent = "";
+  const siteErr = document.getElementById("siteErr");
+  if (siteErr) siteErr.textContent = "";
+  renderSiteSocials();
+}
+
+async function onSaveSiteSettings() {
+  const siteErr = document.getElementById("siteErr");
+  if (siteErr) siteErr.textContent = "";
+  const colors = {};
+  let invalidColor = false;
+  for (const info of SITE_COLORS) {
+    const hexInput = document.getElementById(info.hexId);
+    const colorInput = document.getElementById(info.colorId);
+    const fieldErr = document.getElementById(info.errId);
+    const hex = normalizeHex(hexInput?.value);
+    if (!hex) {
+      if (fieldErr) fieldErr.textContent = "Color inválido. Usa #rrggbb o #rgb.";
+      invalidColor = true;
+    } else {
+      if (fieldErr) fieldErr.textContent = "";
+      if (hexInput) hexInput.value = hex;
+      if (colorInput) colorInput.value = hex;
+      colors[info.siteKey] = hex;
+    }
+  }
+  if (invalidColor) {
+    if (siteErr) siteErr.textContent = "Revisa los colores: usa hexadecimal válido (#rrggbb o #rgb).";
+    return;
+  }
+  const site = normalizeSite({
+    siteName: document.getElementById("siteName")?.value ?? "",
+    footerText: document.getElementById("siteFooterText")?.value ?? "",
+    mainColor: colors.mainColor,
+    headerColor: colors.headerColor,
+    footerColor: colors.footerColor,
+    socials: [...siteSocials],
+  });
+  const btn = document.getElementById("siteSave");
+  if (btn) btn.disabled = true;
+  try {
+    await store.saveSiteSettings(site);
+    if (typeof currentCtx.applySite === "function") currentCtx.applySite(site);
+    saveSiteCache(siteStorage(), site);
+    fillSiteForm(site);
+    currentCtx.toast("Sitio actualizado");
+  } catch (e) {
+    if (siteErr) siteErr.textContent = describeError(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function bindSiteSettings() {
+  for (const info of SITE_COLORS) {
+    const colorInput = document.getElementById(info.colorId);
+    const hexInput = document.getElementById(info.hexId);
+    const err = document.getElementById(info.errId);
+    const eyeBtn = document.getElementById(info.eyeId);
+    if (!colorInput || !hexInput) continue;
+
+    colorInput.addEventListener("input", () => {
+      const hex = normalizeHex(colorInput.value);
+      if (!hex) return;
+      colorInput.value = hex;
+      hexInput.value = hex;
+      if (err) err.textContent = "";
+      updateSitePreview();
+    });
+
+    hexInput.addEventListener("input", () => {
+      const hex = normalizeHex(hexInput.value);
+      if (hex) {
+        colorInput.value = hex;
+        if (err) err.textContent = "";
+      } else if (err) {
+        err.textContent = "Color inválido. Usa #rrggbb o #rgb.";
+      }
+      updateSitePreview();
+    });
+
+    hexInput.addEventListener("blur", () => {
+      const hex = normalizeHex(hexInput.value);
+      if (hex) {
+        hexInput.value = hex;
+        colorInput.value = hex;
+        if (err) err.textContent = "";
+      } else {
+        hexInput.value = colorInput.value;
+        if (err) err.textContent = "";
+      }
+      updateSitePreview();
+    });
+
+    if (eyeBtn && !eyeBtn.hidden && typeof window !== "undefined" && typeof window.EyeDropper === "function") {
+      eyeBtn.addEventListener("click", async () => {
+        try {
+          const result = await new window.EyeDropper().open();
+          setSiteColor(info, result?.sRGBHex);
+          updateSitePreview();
+        } catch {
+          // El usuario canceló el cuentagotas.
+        }
+      });
+    }
+  }
+
+  document.getElementById("siteName")?.addEventListener("input", updateSitePreview);
+  document.getElementById("siteFooterText")?.addEventListener("input", updateSitePreview);
+
+  document.getElementById("socialAdd")?.addEventListener("click", () => {
+    const input = document.getElementById("socialUrl");
+    const err = document.getElementById("socialErr");
+    const res = addSocial(siteSocials, input?.value ?? "");
+    if (!res.ok) {
+      const msg = res.error === "max"
+        ? "Máximo 8 redes sociales."
+        : res.error === "duplicate"
+          ? "Esa red social ya está agregada."
+          : "Enlace inválido. Usa una URL http o https.";
+      if (err) err.textContent = msg;
+      return;
+    }
+    siteSocials = res.socials;
+    if (input) input.value = "";
+    if (err) err.textContent = "";
+    renderSiteSocials();
+  });
+
+  document.getElementById("socialUrl")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      document.getElementById("socialAdd")?.click();
+    }
+  });
+
+  document.getElementById("socialList")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remove-social]");
+    if (!btn) return;
+    const idx = Number(btn.dataset.removeSocial);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= siteSocials.length) return;
+    siteSocials.splice(idx, 1);
+    const err = document.getElementById("socialErr");
+    if (err) err.textContent = "";
+    renderSiteSocials();
+  });
+
+  document.getElementById("siteReset")?.addEventListener("click", () => fillSiteForm(DEFAULT_SITE));
+  document.getElementById("siteSave")?.addEventListener("click", onSaveSiteSettings);
+}
 
 /* RF-13: formulario de catálogo (crear nuevo o editar uno existente). */
 function resetCatalogForm() {
@@ -303,6 +558,7 @@ function bindAdmin(catalogs, list, priv) {
   currentCtx.app.querySelectorAll("[data-edit-catalog]").forEach((b) => b.addEventListener("click", () => editCatalog(b.dataset.editCatalog, catalogs)));
   bindTabs();
   bindInventory(list, catalogs, priv);
+  bindSiteSettings();
 }
 
 async function editProduct(id, priv) {
@@ -357,12 +613,80 @@ export async function showAdmin(ctx) {
   let currentWa = "";
   try { currentWa = resolveWhatsapp(await store.getContact(), APP.whatsapp); }
   catch { currentWa = APP.whatsapp; }
+  // RF-18: ajustes actuales del sitio (site/settings); si falla la lectura, caché/predeterminados
+  let currentSite = normalizeSite(DEFAULT_SITE);
+  try { currentSite = normalizeSite(await store.getSiteSettings()); }
+  catch { currentSite = loadSiteCache(siteStorage()); }
   const contactCard = `<section class="contact-card" id="contactCard" aria-label="Contacto de WhatsApp">
       <h3>Contacto de WhatsApp</h3>
       <label for="waNumber">Número de WhatsApp</label>
       <input type="text" id="waNumber" inputmode="tel" autocomplete="off" value="${h(currentWa)}" placeholder="código de país + número, sin + ni espacios. Ej. 52XXXXXXXXXX">
       <p class="err" id="waErr" role="alert"></p>
       <p class="contact-actions"><button type="button" class="btn" id="waSave">Guardar</button></p>
+    </section>`;
+  const eyeSupported = typeof window !== "undefined" && typeof window.EyeDropper === "function";
+  const eyeHidden = eyeSupported ? "" : " hidden";
+  const siteCard = `<section class="site-settings-card" id="siteCard" aria-label="Apariencia y pie de página">
+      <h3>Apariencia y pie de página</h3>
+      <label for="siteName">Nombre del sitio</label>
+      <input id="siteName" type="text" maxlength="60" autocomplete="off">
+      <label for="siteFooterText">Texto del pie de página</label>
+      <input id="siteFooterText" type="text" maxlength="120" autocomplete="off">
+      <div class="color-grid">
+        <div class="color-field">
+          <label for="siteMainColor">Principal</label>
+          <div class="color-row">
+            <input type="color" id="siteMainColor" aria-label="Color principal">
+            <input type="text" id="siteMainHex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Principal en hexadecimal">
+            <button type="button" class="btn ghost color-eye" id="siteMainEye"${eyeHidden}>Cuentagotas</button>
+          </div>
+          <p class="err" id="siteMainHexErr" role="alert"></p>
+        </div>
+        <div class="color-field">
+          <label for="siteHeaderColor">Encabezado</label>
+          <div class="color-row">
+            <input type="color" id="siteHeaderColor" aria-label="Color del encabezado">
+            <input type="text" id="siteHeaderHex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Encabezado en hexadecimal">
+            <button type="button" class="btn ghost color-eye" id="siteHeaderEye"${eyeHidden}>Cuentagotas</button>
+          </div>
+          <p class="err" id="siteHeaderHexErr" role="alert"></p>
+        </div>
+        <div class="color-field">
+          <label for="siteFooterColor">Pie</label>
+          <div class="color-row">
+            <input type="color" id="siteFooterColor" aria-label="Color del pie">
+            <input type="text" id="siteFooterHex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Pie en hexadecimal">
+            <button type="button" class="btn ghost color-eye" id="siteFooterEye"${eyeHidden}>Cuentagotas</button>
+          </div>
+          <p class="err" id="siteFooterHexErr" role="alert"></p>
+        </div>
+      </div>
+      <div class="site-preview" id="sitePreview" aria-label="Vista previa del sitio">
+        <div class="site-preview-header" id="sitePreviewHeader">
+          <span class="site-preview-brand" id="sitePreviewBrand">El Flamingo</span>
+          <span class="site-preview-btn" id="sitePreviewBtn">Botón</span>
+        </div>
+        <div class="site-preview-body">Vista previa del encabezado, botones y pie</div>
+        <div class="site-preview-footer" id="sitePreviewFooter">
+          <p class="site-preview-footer-text" id="sitePreviewFooterText"></p>
+          <div class="site-preview-socials" id="sitePreviewSocials"></div>
+        </div>
+      </div>
+      <div class="socials-admin">
+        <h4>Redes sociales</h4>
+        <label for="socialUrl">Enlace de red social</label>
+        <div class="social-add-row">
+          <input id="socialUrl" type="text" inputmode="url" autocomplete="off" placeholder="https://instagram.com/tienda">
+          <button type="button" class="btn" id="socialAdd">Agregar</button>
+        </div>
+        <p class="err" id="socialErr" role="alert"></p>
+        <div id="socialList" class="social-list"></div>
+      </div>
+      <p class="err" id="siteErr" role="alert"></p>
+      <p class="site-settings-actions">
+        <button type="button" class="btn" id="siteSave">Guardar cambios</button>
+        <button type="button" class="btn ghost" id="siteReset">Restablecer valores</button>
+      </p>
     </section>`;
   // RF-13: botones para crear un producto directamente en un catálogo (icono fi-rr-plus)
   const createButtons = `<section class="catalog-create-row" aria-label="Crear producto en un catálogo">
@@ -422,8 +746,9 @@ export async function showAdmin(ctx) {
     ${panel("crear", activeTab, createForm)}
     ${panel("inventario", activeTab, inventoryPanel)}
     ${panel("catalogos", activeTab, catalogCard)}
-    ${panel("sitio", activeTab, contactCard)}`;
+    ${panel("sitio", activeTab, contactCard + siteCard)}`;
   bindAdmin(catalogs, list, priv);
+  fillSiteForm(currentSite);
   resetCatalogForm();
   resetForm();
   activateTab(activeTab, { updateHash: false });

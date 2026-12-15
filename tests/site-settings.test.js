@@ -7,6 +7,7 @@ import {
   readableTextColor,
   normalizeSocialUrl,
   detectNetwork,
+  addSocial,
   normalizeSite,
   loadSiteCache,
   saveSiteCache,
@@ -164,6 +165,88 @@ test("detectNetwork tolera URL sin esquema o inválida sin lanzar", () => {
     label: "",
     icon: "fi-rr-link",
   });
+});
+
+/* ---------- addSocial ---------- */
+test("addSocial agrega una URL válida normalizada y devuelve la red detectada", () => {
+  const res = addSocial([], "  instagram.com/mi  ");
+  assert.equal(res.ok, true);
+  assert.equal(res.error, "");
+  assert.deepEqual(res.socials, ["https://instagram.com/mi"]);
+  assert.deepEqual(res.network, {
+    network: "instagram",
+    label: "Instagram",
+    icon: "fi-brands-instagram",
+  });
+});
+
+test("addSocial rechaza enlaces inválidos o peligrosos sin modificar la lista", () => {
+  for (const bad of ["", "   ", "javascript:alert(1)", "data:text/html,x", "ftp://x.com", "http://"]) {
+    const res = addSocial(["https://t.me/canal"], bad);
+    assert.equal(res.ok, false, `debe rechazar: ${String(bad)}`);
+    assert.equal(res.error, "invalid");
+    assert.deepEqual(res.socials, ["https://t.me/canal"]);
+  }
+});
+
+test("addSocial rechaza duplicados tras normalizar la URL", () => {
+  const res = addSocial(["https://instagram.com/mi"], "instagram.com/mi");
+  assert.equal(res.ok, false);
+  assert.equal(res.error, "duplicate");
+  assert.deepEqual(res.socials, ["https://instagram.com/mi"]);
+});
+
+test("addSocial respeta el máximo de 8 redes sociales", () => {
+  const eight = addSocial(
+    [
+      "instagram.com/a",
+      "facebook.com/a",
+      "youtube.com/a",
+      "x.com/a",
+      "t.me/a",
+      "wa.me/1",
+      "pinterest.com/a",
+      "linkedin.com/a",
+    ],
+    "tiktok.com/@a"
+  );
+  assert.equal(eight.ok, false);
+  assert.equal(eight.error, "max");
+  assert.equal(eight.socials.length, 8);
+  assert.ok(!eight.socials.includes("https://tiktok.com/@a"));
+
+  const added = addSocial(
+    [
+      "instagram.com/a",
+      "facebook.com/a",
+      "youtube.com/a",
+      "x.com/a",
+      "t.me/a",
+      "wa.me/1",
+      "pinterest.com/a",
+    ],
+    "linkedin.com/a"
+  );
+  assert.equal(added.ok, true);
+  assert.equal(added.socials.length, 8);
+  assert.equal(added.socials[7], "https://linkedin.com/a");
+});
+
+test("addSocial tolera una lista nula o con entradas basura", () => {
+  const res = addSocial(null, "facebook.com/mi");
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.socials, ["https://facebook.com/mi"]);
+
+  const cleaned = addSocial(["javascript:alert(1)", "https://t.me/a", 42], "youtu.be/x");
+  assert.equal(cleaned.ok, true);
+  assert.deepEqual(cleaned.socials, ["https://t.me/a", "https://youtu.be/x"]);
+});
+
+test("addSocial no muta la lista original", () => {
+  const original = ["https://t.me/a"];
+  const res = addSocial(original, "https://facebook.com/mi");
+  assert.deepEqual(original, ["https://t.me/a"]);
+  assert.deepEqual(res.socials, ["https://t.me/a", "https://facebook.com/mi"]);
 });
 
 /* ---------- normalizeSite ---------- */

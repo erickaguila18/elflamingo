@@ -70,6 +70,7 @@
   - `stock` y `sold` viven solo en `products_private`; el público ve únicamente `availability`.
   - La lógica pura vive en `stock.js` (`normalizeStock`, `availabilityFor`, `legacyStock`, `resolveStock`, `sellOne`, `undoSale`).
 - **RF-18 Sitio personalizable**: el admin configura el nombre del sitio, el texto del pie de página (por defecto «Desarrollado por Enkodo v1.0»), tres colores (principal, encabezado y pie) y una lista de redes sociales a partir de enlaces. Se guardan en Firestore en `site/settings` (lectura pública, escritura admin; la regla `site/{doc}` ya existe). El sitio público muestra el nombre en el encabezado y en el título de la pestaña, y el pie de página en todas las páginas públicas (no en el panel).
+  - El panel admin edita estos ajustes en la pestaña Sitio, en la tarjeta «Apariencia y pie de página» junto a «Contacto de WhatsApp»: nombre, texto del pie, tres selectores de color (cada uno con `<input type="color">`, campo hexadecimal sincronizado y botón «Cuentagotas» con `window.EyeDropper` si el navegador lo soporta), vista previa con encabezado/pie y texto legible (`readableTextColor`), lista de redes (campo de enlace + «Agregar», icono/etiqueta/«Quitar», máximo 8), «Guardar cambios» y «Restablecer valores». El formulario se rellena con los ajustes actuales al abrir la pestaña.
   - Un color inválido se rechaza o se reemplaza por el predeterminado (hex válido `#rgb` o `#rrggbb`, normalizado a `#rrggbb` en minúsculas).
   - El texto del pie se pinta siempre como texto, nunca como HTML.
   - Un enlace de red social solo puede ser `http` o `https`; si no trae esquema se antepone `https://`.
@@ -134,6 +135,12 @@
 - Dado que Firestore falla o `site/settings` no existe, entonces el sitio aplica los ajustes predeterminados (`El Flamingo`, «Desarrollado por Enkodo v1.0», colores predeterminados, sin redes) sin errores (RF-18).
 - Dado que hay ajustes guardados en caché (`elflamingo.site`) al arrancar, entonces se aplican primero y luego se actualiza la caché con lo leído de Firestore (RF-18).
 - Dado el panel admin (`#/admin`), entonces el pie de página público no se muestra; en el resto de rutas públicas sí se muestra con el nombre en el encabezado y el título de la pestaña «<nombre> · Catálogo» (RF-18).
+- Dado el admin en la pestaña Sitio, entonces junto a «Contacto de WhatsApp» aparece la tarjeta «Apariencia y pie de página» rellena con los ajustes actuales (`site/settings`, o predeterminados si falla/no existe) (RF-18).
+- Dado el campo hexadecimal de un color, cuando se escribe un hex válido o se usa el `<input type="color">`, entonces ambos quedan sincronizados y la vista previa usa `readableTextColor` para el texto; un hex inválido muestra un mensaje y no se guarda (RF-18).
+- Dado un navegador sin `window.EyeDropper`, entonces el botón «Cuentagotas» está oculto; si lo soporta, al elegir un color actualiza el selector y su hex (RF-18).
+- Dado el bloque «Redes sociales», cuando se agrega un enlace inválido se muestra un mensaje claro; uno válido se ve con su icono, etiqueta y botón «Quitar»; no se permiten duplicados ni más de 8 (RF-18).
+- Dado que el admin pulsa «Guardar cambios», entonces se guarda `normalizeSite(ajustes)` en `site/settings`, se actualiza el sitio sin recargar con `applySite`, se refresca la caché y se muestra el toast «Sitio actualizado»; un error se muestra con `describeError` (RF-18).
+- Dado que el admin pulsa «Restablecer valores», entonces el formulario carga `DEFAULT_SITE` sin guardar nada hasta pulsar «Guardar cambios» (RF-18).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins, paginación.

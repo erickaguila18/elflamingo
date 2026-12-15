@@ -147,6 +147,17 @@ export function normalizeSite(raw) {
   };
 }
 
+/* Agrega una red social a la lista admin: valida URL, detecta red y evita
+ * duplicados y más de 8. Devuelve {ok, error, socials, network?} sin mutar. */
+export function addSocial(socials, input) {
+  const list = normalizeSite({ socials }).socials;
+  const url = normalizeSocialUrl(input);
+  if (!url) return { ok: false, error: "invalid", socials: list };
+  if (list.includes(url)) return { ok: false, error: "duplicate", socials: list };
+  if (list.length >= MAX_SOCIALS) return { ok: false, error: "max", socials: list };
+  return { ok: true, error: "", socials: [...list, url], network: detectNetwork(url) };
+}
+
 /* Lee SITE_KEY del storage. Si storage falla, no hay valor o el JSON está roto, DEFAULT_SITE. */
 export function loadSiteCache(storage) {
   try {

@@ -98,6 +98,7 @@ async function render() {
       loadCatalogs,
       resetProductsCache: () => { cache = null; },
       resetCatalogsCache: () => { catalogsCache = null; },
+      applySite,
     });
     else $app.innerHTML = '<p class="msg">Página no encontrada. <a href="#/">Ir al catálogo</a></p>';
   } catch (e) {
