@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateProduct, parsePrice, margin, AVAILABILITY } from "../public/js/validation.js";
 
-const ok = { name: "Bolsa tejida", description: "Hecha a mano", price: 350, cost: 150, availability: "disponible" };
+const ok = { name: "Bolsa tejida", description: "Hecha a mano", price: 350, cost: 150, stock: 2 };
 
 test("producto válido con 1 a 4 fotos", () => {
   for (const n of [1, 2, 3, 4]) assert.equal(validateProduct(ok, n).valid, true);
@@ -15,16 +15,24 @@ test("rechaza nombre corto, precio <= 0 y costo inválido", () => {
   const r = validateProduct({ ...ok, name: "a", price: 0, cost: NaN }, 1);
   assert.ok(r.errors.name && r.errors.price && r.errors.cost);
 });
-test("rechaza disponibilidad desconocida", () => {
-  assert.ok(validateProduct({ ...ok, availability: "quizá" }, 1).errors.availability);
+test("la disponibilidad ya no la elige el admin: no se valida availability", () => {
+  assert.equal(validateProduct({ ...ok, availability: "quizá" }, 1).valid, true);
+  assert.equal(validateProduct({ ...ok, availability: "vendido" }, 1).valid, true);
 });
 
-test("AVAILABILITY incluye disponible, agotado y vendido", () => {
+test("AVAILABILITY sigue disponible para las vistas públicas", () => {
   assert.deepEqual(AVAILABILITY, ["disponible", "agotado", "vendido"]);
 });
 
-test("acepta disponibilidad vendido", () => {
-  assert.equal(validateProduct({ ...ok, availability: "vendido" }, 1).valid, true);
+test("existencias: acepta enteros ≥ 0 y rechaza vacío, decimales, negativos y texto", () => {
+  for (const stock of [0, 1, 12, "0", "12"]) {
+    assert.equal(validateProduct({ ...ok, stock }, 1).valid, true, `stock válido: ${String(stock)}`);
+  }
+  for (const stock of [undefined, null, "", "  ", "2.5", 2.5, -1, "-1", "abc", NaN]) {
+    const r = validateProduct({ ...ok, stock }, 1);
+    assert.equal(r.valid, false, `stock inválido: ${String(stock)}`);
+    assert.equal(r.errors.stock, "Las existencias deben ser un número entero de 0 o más.");
+  }
 });
 
 test("catalogId es opcional y, si viene, debe ser un id válido", () => {

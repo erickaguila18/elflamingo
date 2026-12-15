@@ -56,3 +56,10 @@
 - [x] T57 Resumen financiero por unidades en `stats.js`: `stockUnits`, `soldUnits`, inversión/venta por `stock + sold`, ganancia realizada por `sold` y por realizar por `stock`, compatibilidad con productos antiguos sin stock; pruebas del ejemplo A + B, producto antiguo y producto sin costo (RF-10 + RF-17)
 - [x] T58 Tarjeta «Productos» con piezas en existencia y vendidas y nota «Importes calculados con existencias y piezas vendidas» en `summaryHTML`; pruebas (RF-10)
 - [x] T59 `sale.js` con `saleWrite` y `stockWrite` (payloads de escritura basados en `stock.js`, sin `stock`/`sold`/`soldAt` en el producto público); pruebas (RF-17)
+- [x] T60 `store.js` con transacciones: `sellOne`/`undoOne` leen `products_private` y `products`, calculan con `resolveStock` + `sellOne`/`undoSale` + `saleWrite`, escriben ambos documentos o devuelven `false`; `listPrivate()` (`{id: {cost, stock, sold}}`, alias `listCosts`); `saveProduct` recibe `stock` y deriva `availability` (RF-10 + RF-17)
+- [x] T61 Formulario Crear/Editar con «Existencias» (entero ≥ 0, inicial 1), estado derivado «Se publicará como: …» y sin selector de disponibilidad; `buildProduct` y `validateProduct` con `stock` (RF-04 + RF-17)
+- [x] T62 Inventario con «Existencias: N · Vendidas: K», «Registrar venta» y «Revertir venta» usando `sellOne`/`undoOne`, refresco de lista y resumen con `summarize(list, listPrivate())` (RF-10 + RF-12 + RF-17)
+- [x] T63 ADR 0007: `stock`/`sold` privados y disponibilidad pública derivada (RF-17)
+
+> Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
+

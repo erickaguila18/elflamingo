@@ -3,19 +3,20 @@ import * as store from "./store.js";
 import { parseRoute, ADMIN_TABS } from "./router.js";
 import { summaryHTML } from "./views.js";
 import { summarize } from "./stats.js";
-import { escapeHtml as h, formatPrice } from "./format.js";
+import { escapeHtml as h, formatPrice, availabilityLabel } from "./format.js";
 import { APP } from "./config.js";
-import { validateProduct, parsePrice, margin, MAX_PHOTOS, AVAILABILITY } from "./validation.js";
+import { validateProduct, parsePrice, margin, MAX_PHOTOS } from "./validation.js";
 import { compressImage, resizeDataUrl } from "./images.js";
 import { describeError } from "./errors.js";
 import { buildProduct } from "./product.js";
 import { normalizeWhatsapp, resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOG_ID, catalogOf, slugify, uniqueSlug, normalizeIcon, validateCatalog } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
+import { availabilityFor, normalizeStock, resolveStock } from "./stock.js";
 
 /* RF-16: estado interno del panel admin. */
 let currentCtx = null;
-let photos = [], editId = null, editingCatalogId = null;
+let photos = [], editId = null, editingCatalogId = null, editSold = 0;
 let inventoryCatalog = "", inventoryQuery = "", inventoryLimit = 15;
 const INVENTORY_PAGE = 15;
 
@@ -146,6 +147,7 @@ function drawSlots() {
 }
 function resetForm() {
   editId = null;
+  editSold = 0;
   photos = [];
   HTMLFormElement.prototype.reset.call(f());
   document.getElementById("ft").textContent = "Nuevo producto";
@@ -153,10 +155,19 @@ function resetForm() {
   if (catalogSelect) catalogSelect.value = DEFAULT_CATALOG_ID;
   drawSlots();
   updMargin();
+  updStockPreview();
 }
 function updMargin() {
   const m = margin(parsePrice(fv("price")), parsePrice(fv("cost")));
   document.getElementById("mg").textContent = m === null ? "" : `Margen: ${m}%`;
+}
+
+/* RF-17: el estado público se deriva de las existencias; el admin no lo elige. */
+function updStockPreview() {
+  const el = document.getElementById("stockPreview");
+  if (!el) return;
+  const stock = normalizeStock(fv("stock")) ?? 0;
+  el.textContent = `Se publicará como: ${availabilityLabel(availabilityFor(stock, editSold))}`;
 }
 
 /* ---------- Inventario (RF-16): filtro y paginación en memoria ---------- */
@@ -171,23 +182,23 @@ function filteredInventory(list) {
   });
 }
 
-function productRowHTML(p, catalogs) {
+function productRowHTML(p, catalogs, priv) {
   const catalogId = catalogOf(p);
   const catalogName = catalogs.find((c) => c.id === catalogId)?.name ?? catalogId;
-  const soldBtn = p.availability === "vendido"
-    ? `<button class="btn ghost" data-unsold="${h(p.id)}">${iconHTML("fi-rr-undo")}Revertir</button>`
-    : `<button class="btn ghost" data-sold="${h(p.id)}">${iconHTML("fi-rr-check")}Marcar vendido</button>`;
-  return `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${formatPrice(p.price, APP)} · ${h(p.availability)} · ${h(catalogName)}</small></div>
-      <a class="btn ghost" href="#/producto/${p.id}">Ver</a><button class="btn ghost" data-edit="${h(p.id)}">${iconHTML("fi-rr-edit")}Editar</button>${soldBtn}<button class="btn danger" data-del="${h(p.id)}">${iconHTML("fi-rr-trash")}Borrar</button></div>`;
+  const { stock, sold } = resolveStock(p, priv?.[p.id]);
+  const sellBtn = `<button class="btn ghost" data-sell="${h(p.id)}"${stock === 0 ? " disabled" : ""}>${iconHTML("fi-rr-shopping-cart")}Registrar venta</button>`;
+  const undoBtn = `<button class="btn ghost" data-undo="${h(p.id)}"${sold === 0 ? " disabled" : ""}>${iconHTML("fi-rr-undo")}Revertir venta</button>`;
+  return `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${formatPrice(p.price, APP)} · ${h(catalogName)} · Existencias: ${h(String(stock))} · Vendidas: ${h(String(sold))}</small></div>
+      <a class="btn ghost" href="#/producto/${p.id}">Ver</a><button class="btn ghost" data-edit="${h(p.id)}">${iconHTML("fi-rr-edit")}Editar</button>${sellBtn}${undoBtn}<button class="btn danger" data-del="${h(p.id)}">${iconHTML("fi-rr-trash")}Borrar</button></div>`;
 }
 
-function renderInventory(list, catalogs) {
+function renderInventory(list, catalogs, priv) {
   const container = document.getElementById("invList");
   const more = document.getElementById("invMore");
   if (!container || !more) return;
   const filtered = filteredInventory(list);
   const shown = filtered.slice(0, inventoryLimit);
-  container.innerHTML = shown.map((p) => productRowHTML(p, catalogs)).join("")
+  container.innerHTML = shown.map((p) => productRowHTML(p, catalogs, priv)).join("")
     || `<p class="msg">${list.length ? "Ningún producto coincide con los filtros." : "Todavía no hay productos. Crea el primero en la pestaña Crear."}</p>`;
   more.hidden = filtered.length <= inventoryLimit;
 }
@@ -215,7 +226,7 @@ function bindTabs() {
   });
 }
 
-function bindInventory(list, catalogs) {
+function bindInventory(list, catalogs, priv) {
   const catalogSelect = document.getElementById("invCatalog");
   const queryInput = document.getElementById("invQ");
   const more = document.getElementById("invMore");
@@ -225,34 +236,40 @@ function bindInventory(list, catalogs) {
     catalogSelect.addEventListener("change", () => {
       inventoryCatalog = catalogSelect.value;
       inventoryLimit = INVENTORY_PAGE;
-      renderInventory(list, catalogs);
+      renderInventory(list, catalogs, priv);
     });
   }
   if (queryInput) {
     queryInput.addEventListener("input", () => {
       inventoryQuery = queryInput.value;
       inventoryLimit = INVENTORY_PAGE;
-      renderInventory(list, catalogs);
+      renderInventory(list, catalogs, priv);
     });
   }
   more?.addEventListener("click", () => {
     inventoryLimit += INVENTORY_PAGE;
-    renderInventory(list, catalogs);
+    renderInventory(list, catalogs, priv);
   });
   container?.addEventListener("click", async (e) => {
     const editBtn = e.target.closest("[data-edit]");
-    if (editBtn) { await editProduct(editBtn.dataset.edit); return; }
-    const soldBtn = e.target.closest("[data-sold]");
-    if (soldBtn) {
-      if (!confirm("¿Marcar este producto como vendido? No se borra ni se edita.")) return;
-      try { await store.markSold(soldBtn.dataset.sold); currentCtx.toast("Producto marcado como vendido"); await showAdmin(currentCtx); }
-      catch (err) { currentCtx.toast(describeError(err)); }
+    if (editBtn) { await editProduct(editBtn.dataset.edit, priv); return; }
+    const sellBtn = e.target.closest("[data-sell]");
+    if (sellBtn) {
+      if (!confirm("¿Registrar una venta de este producto?")) return;
+      try {
+        const ok = await store.sellOne(sellBtn.dataset.sell);
+        currentCtx.toast(ok ? "Venta registrada" : "No se pudo registrar");
+        if (ok) await showAdmin(currentCtx);
+      } catch (err) { currentCtx.toast(describeError(err)); }
       return;
     }
-    const unsoldBtn = e.target.closest("[data-unsold]");
-    if (unsoldBtn) {
-      try { await store.markAvailable(unsoldBtn.dataset.unsold); currentCtx.toast("Producto disponible de nuevo"); await showAdmin(currentCtx); }
-      catch (err) { currentCtx.toast(describeError(err)); }
+    const undoBtn = e.target.closest("[data-undo]");
+    if (undoBtn) {
+      try {
+        const ok = await store.undoOne(undoBtn.dataset.undo);
+        currentCtx.toast(ok ? "Venta revertida" : "No se pudo registrar");
+        if (ok) await showAdmin(currentCtx);
+      } catch (err) { currentCtx.toast(describeError(err)); }
       return;
     }
     const delBtn = e.target.closest("[data-del]");
@@ -263,16 +280,17 @@ function bindInventory(list, catalogs) {
       await showAdmin(currentCtx);
     }
   });
-  renderInventory(list, catalogs);
+  renderInventory(list, catalogs, priv);
 }
 
-function bindAdmin(catalogs, list) {
+function bindAdmin(catalogs, list, priv) {
   document.getElementById("out").addEventListener("click", () => authM.signOut(auth));
   document.getElementById("btnClear").addEventListener("click", resetForm);
   document.getElementById("waSave").addEventListener("click", onSaveContact);
   document.getElementById("catSave").addEventListener("click", () => onSaveCatalog(catalogs));
   document.getElementById("catCancel").addEventListener("click", resetCatalogForm);
   ["price", "cost"].forEach((id) => document.getElementById(id).addEventListener("input", updMargin));
+  document.getElementById("stock").addEventListener("input", updStockPreview);
   document.getElementById("files").addEventListener("change", async (e) => {
     for (const file of e.target.files) {
       if (photos.length >= MAX_PHOTOS) { currentCtx.toast("Máximo 4 fotografías."); break; }
@@ -284,31 +302,35 @@ function bindAdmin(catalogs, list) {
   currentCtx.app.querySelectorAll("[data-create-in]").forEach((b) => b.addEventListener("click", () => startNewProduct(b.dataset.createIn)));
   currentCtx.app.querySelectorAll("[data-edit-catalog]").forEach((b) => b.addEventListener("click", () => editCatalog(b.dataset.editCatalog, catalogs)));
   bindTabs();
-  bindInventory(list, catalogs);
+  bindInventory(list, catalogs, priv);
 }
 
-async function editProduct(id) {
-  const [p, cost] = await Promise.all([store.getProduct(id), store.getCost(id)]);
-  editId = id; photos = [...p.photos];
+async function editProduct(id, priv) {
+  const p = await store.getProduct(id);
+  const entry = priv?.[id] ?? {};
+  const { stock, sold } = resolveStock(p, entry);
+  editId = id; editSold = sold; photos = [...p.photos];
   document.getElementById("ft").textContent = "Editar producto";
-  ["name", "description", "availability"].forEach((k) => (document.getElementById(k).value = p[k] ?? ""));
-  document.getElementById("price").value = p.price; document.getElementById("cost").value = cost ?? "";
+  ["name", "description"].forEach((k) => (document.getElementById(k).value = p[k] ?? ""));
+  document.getElementById("price").value = p.price;
+  document.getElementById("cost").value = entry.cost ?? "";
+  document.getElementById("stock").value = stock;
   document.getElementById("catalogId").value = catalogOf(p);
-  drawSlots(); updMargin();
+  drawSlots(); updMargin(); updStockPreview();
   activateTab("crear");
   f().scrollIntoView({ behavior: "smooth" });
 }
 
 async function onSave(e) {
   e.preventDefault();
-  const { data, cost } = buildProduct({ name: fv("name"), description: fv("description"), price: fv("price"), cost: fv("cost"), availability: fv("availability"), catalogId: fv("catalogId") });
-  const { valid, errors } = validateProduct({ ...data, cost }, photos.length);
+  const { data, cost, stock } = buildProduct({ name: fv("name"), description: fv("description"), price: fv("price"), cost: fv("cost"), stock: fv("stock"), catalogId: fv("catalogId") });
+  const { valid, errors } = validateProduct({ ...data, cost, stock }, photos.length);
   document.querySelectorAll("[data-e]").forEach((el) => (el.textContent = errors[el.dataset.e] ?? ""));
   if (!valid) return;
   const btn = document.getElementById("save"); btn.disabled = true; btn.textContent = "Guardando…";
   try {
     const thumb = await resizeDataUrl(photos[0]);
-    await store.saveProduct({ id: editId, data, cost, photos, thumb });
+    await store.saveProduct({ id: editId, data, cost, stock, photos, thumb });
     currentCtx.toast("Producto guardado"); await showAdmin(currentCtx);
   } catch (err) {
     console.error(err); currentCtx.toast("No se pudo guardar. ¿Tu UID está en las reglas?");
@@ -330,7 +352,7 @@ export async function showAdmin(ctx) {
     return;
   }
   ctx.resetProductsCache();
-  const [list, costs, catalogs] = await Promise.all([ctx.products(), store.listCosts(), ctx.loadCatalogs()]);
+  const [list, priv, catalogs] = await Promise.all([ctx.products(), store.listPrivate(), ctx.loadCatalogs()]);
   // RF-11: número actual de WhatsApp (site/contact); respaldo config.js; si falla la lectura, vacío
   let currentWa = "";
   try { currentWa = resolveWhatsapp(await store.getContact(), APP.whatsapp); }
@@ -374,7 +396,9 @@ export async function showAdmin(ctx) {
       <div class="row"><div><label for="price">Precio al público (${APP.currency})</label><input id="price" inputmode="decimal"><div class="err" data-e="price"></div></div>
       <div><label for="cost">Precio de inversión</label><input id="cost" inputmode="decimal"><div class="err" data-e="cost"></div></div></div>
       <p id="mg" class="msg" style="padding:.3rem;text-align:left"></p>
-      <label for="availability">Disponibilidad</label><select id="availability">${AVAILABILITY.map((a) => `<option>${a}</option>`).join("")}</select>
+      <label for="stock">Existencias</label><input id="stock" type="number" min="0" step="1" inputmode="numeric" value="1">
+      <div class="err" data-e="stock"></div>
+      <p id="stockPreview" class="msg" style="padding:.3rem;text-align:left"></p>
       <label for="catalogId">Catálogo</label><select id="catalogId">${catalogOptions}</select><div class="err" data-e="catalogId"></div>
       <label>Fotografías (1 a ${MAX_PHOTOS})</label><div class="slots" id="slots"></div>
       <input type="file" id="files" accept="image/*" multiple><div class="err" data-e="photos"></div>
@@ -394,12 +418,12 @@ export async function showAdmin(ctx) {
   const activeTab = route.name === "admin" ? route.tab : "resumen";
   $app.innerHTML = `<div class="admin-head"><h2>Panel</h2><button class="btn ghost" id="out">Salir</button></div>
     ${tabsHTML(activeTab)}
-    ${panel("resumen", activeTab, summaryHTML(summarize(list, costs)))}
+    ${panel("resumen", activeTab, summaryHTML(summarize(list, priv)))}
     ${panel("crear", activeTab, createForm)}
     ${panel("inventario", activeTab, inventoryPanel)}
     ${panel("catalogos", activeTab, catalogCard)}
     ${panel("sitio", activeTab, contactCard)}`;
-  bindAdmin(catalogs, list);
+  bindAdmin(catalogs, list, priv);
   resetCatalogForm();
   resetForm();
   activateTab(activeTab, { updateHash: false });

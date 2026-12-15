@@ -1,5 +1,8 @@
+import { normalizeStock } from "./stock.js";
+
 export const MIN_PHOTOS = 1;
 export const MAX_PHOTOS = 4;
+// RF-17: la disponibilidad pública se deriva de stock/sold; el admin ya no la elige.
 export const AVAILABILITY = ["disponible", "agotado", "vendido"];
 
 export function parsePrice(v) {
@@ -19,7 +22,7 @@ export function validateProduct(p, photoCount) {
   if ((p.description ?? "").length > 2000) errors.description = "La descripción admite hasta 2000 caracteres.";
   if (!(p.price > 0) || p.price > 10_000_000) errors.price = "Escribe un precio al público mayor a 0.";
   if (!(p.cost >= 0) || !Number.isFinite(p.cost)) errors.cost = "Escribe el precio de inversión (0 o más).";
-  if (!AVAILABILITY.includes(p.availability)) errors.availability = "Elige una disponibilidad.";
+  if (normalizeStock(p.stock) === null) errors.stock = "Las existencias deben ser un número entero de 0 o más.";
   if (p.catalogId !== undefined && p.catalogId !== null && (typeof p.catalogId !== "string" || !/^[a-z0-9-]{1,40}$/.test(p.catalogId))) {
     errors.catalogId = "Elige un catálogo.";
   }

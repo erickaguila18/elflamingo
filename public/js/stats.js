@@ -7,7 +7,7 @@
  * los demás suman en withoutCost. Los cálculos son por unidades:
  *   inversión = Σ costo × (stock + sold) · venta = Σ precio × (stock + sold)
  *   realizada = Σ (precio − costo) × sold · por realizar = Σ (precio − costo) × stock.
- * Se admite { id: cost } por compatibilidad con listCosts().
+ * Se admite { id: cost } por compatibilidad con el antiguo listCosts().
  */
 
 import { availabilityFor, resolveStock } from "./stock.js";

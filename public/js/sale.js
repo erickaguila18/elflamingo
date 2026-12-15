@@ -19,9 +19,9 @@ export function stockWrite(stock, sold, ts) {
   };
 }
 
-/* Compatibilidad con store.js (markSold/markAvailable, RF-12).
- * Se conservan para no romper el contrato actual de store.js; el modelo nuevo
- * usa saleWrite/stockWrite. */
+/* Compatibilidad con el modelo anterior (markSold/markAvailable, RF-12).
+ * Ya no los usa store.js; el modelo vigente usa saleWrite/stockWrite.
+ * Se conservan para no romper consumidores externos del módulo. */
 export function soldUpdate(ts) {
   return {
     product: { availability: "vendido", updatedAt: ts },
