@@ -52,3 +52,7 @@
 - [x] T53 Tokens de color y tipografía (Inter, paleta clara/oscura, pasteles) (RF-15)
 - [x] T54 Estilos de la interfaz pública: barra, buscador, portada, tarjetas, detalle y botones (RF-15)
 - [x] T55 Estilos del panel admin con el mismo lenguaje de tarjetas pastel y radios (RF-15)
+- [x] T56 Módulo `stock.js` con pruebas (`normalizeStock`, `availabilityFor`, `legacyStock`, `resolveStock`, `sellOne`, `undoSale`); `stock`/`sold` solo en `products_private` (RF-17)
+- [x] T57 Resumen financiero por unidades en `stats.js`: `stockUnits`, `soldUnits`, inversión/venta por `stock + sold`, ganancia realizada por `sold` y por realizar por `stock`, compatibilidad con productos antiguos sin stock; pruebas del ejemplo A + B, producto antiguo y producto sin costo (RF-10 + RF-17)
+- [x] T58 Tarjeta «Productos» con piezas en existencia y vendidas y nota «Importes calculados con existencias y piezas vendidas» en `summaryHTML`; pruebas (RF-10)
+- [x] T59 `sale.js` con `saleWrite` y `stockWrite` (payloads de escritura basados en `stock.js`, sin `stock`/`sold`/`soldAt` en el producto público); pruebas (RF-17)

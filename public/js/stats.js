@@ -1,11 +1,16 @@
-/* Lógica pura: resumen financiero del catálogo para el panel admin (RF-10).
- * Cada producto cuenta como 1 unidad (no hay campo de cantidad).
- * products: [{ id, price, availability }] · costs: { id: cost }.
- * Disponibilidad: "disponible" | "vendido"; cualquier otro estado va a "agotado".
- * Solo los productos con precio numérico válido y costo numérico válido
- * entran en investment, salesValue y profit; los demás suman en withoutCost.
- * realizedProfit: profit de la cubeta "vendido" · pendingProfit: profit de "disponible" + "agotado".
+/* Lógica pura: resumen financiero del catálogo para el panel admin (RF-10 + RF-17).
+ * products: [{ id, price, availability }] · priv: { id: { cost, stock, sold } }.
+ * Cada producto resuelve sus piezas con resolveStock (products_private o legacyStock).
+ * Disponibilidad derivada: stock > 0 → "disponible"; 0 con sold > 0 → "vendido";
+ * 0 con sold 0 → "agotado". byAvailability cuenta productos por esa disponibilidad.
+ * Solo los productos con precio y costo numéricos válidos entran en el dinero;
+ * los demás suman en withoutCost. Los cálculos son por unidades:
+ *   inversión = Σ costo × (stock + sold) · venta = Σ precio × (stock + sold)
+ *   realizada = Σ (precio − costo) × sold · por realizar = Σ (precio − costo) × stock.
+ * Se admite { id: cost } por compatibilidad con listCosts().
  */
+
+import { availabilityFor, resolveStock } from "./stock.js";
 
 const isValidNumber = (n) => typeof n === "number" && Number.isFinite(n);
 
@@ -21,18 +26,23 @@ const BUCKETS = ["disponible", "agotado", "vendido"];
 
 const emptyBucket = () => ({ count: 0, investment: 0, salesValue: 0, profit: 0 });
 
-const bucketFor = (availability) =>
-  availability === "disponible" ? "disponible" : availability === "vendido" ? "vendido" : "agotado";
+// Acepta { cost, stock, sold } y, por compatibilidad, un costo suelto.
+const privateEntry = (priv, id) => {
+  const value = priv?.[id];
+  return value !== null && typeof value === "object" ? value : { cost: value };
+};
 
-export function summarize(products, costs = {}) {
+export function summarize(products, priv = {}) {
   const list = Array.isArray(products) ? products : [];
-  const costMap = costs ?? {};
+  const privMap = priv ?? {};
 
   const summary = {
     totalProducts: list.length,
     available: 0,
     soldOut: 0,
     sold: 0,
+    stockUnits: 0,
+    soldUnits: 0,
     withCost: 0,
     withoutCost: 0,
     investment: 0,
@@ -45,31 +55,46 @@ export function summarize(products, costs = {}) {
   };
 
   for (const p of list) {
-    const key = bucketFor(p?.availability);
+    const entry = privateEntry(privMap, p?.id);
+    const { stock, sold } = resolveStock(p, entry);
+    const key = availabilityFor(stock, sold);
     const bucket = summary.byAvailability[key];
+
     if (key === "disponible") summary.available++;
     else if (key === "vendido") summary.sold++;
     else summary.soldOut++;
     bucket.count++;
 
+    summary.stockUnits += stock;
+    summary.soldUnits += sold;
+
     const price = p?.price;
-    const cost = costMap[p?.id];
+    const cost = entry.cost;
     if (!isValidNumber(price) || !isValidNumber(cost)) {
       summary.withoutCost++;
       continue;
     }
     summary.withCost++;
 
-    summary.investment += cost;
-    summary.salesValue += price;
-    bucket.investment += cost;
-    bucket.salesValue += price;
+    const units = stock + sold;
+    summary.investment += cost * units;
+    summary.salesValue += price * units;
+    bucket.investment += cost * units;
+    bucket.salesValue += price * units;
+
+    const unitProfit = price - cost;
+    summary.realizedProfit += unitProfit * sold;
+    summary.pendingProfit += unitProfit * stock;
   }
 
+  summary.stockUnits = round2(summary.stockUnits);
+  summary.soldUnits = round2(summary.soldUnits);
   summary.investment = round2(summary.investment);
   summary.salesValue = round2(summary.salesValue);
   summary.profit = round2(summary.salesValue - summary.investment);
   summary.marginPct = summary.salesValue === 0 ? null : round(summary.profit / summary.salesValue * 100, 1);
+  summary.realizedProfit = round2(summary.realizedProfit);
+  summary.pendingProfit = round2(summary.pendingProfit);
 
   for (const key of BUCKETS) {
     const b = summary.byAvailability[key];
@@ -77,10 +102,6 @@ export function summarize(products, costs = {}) {
     b.salesValue = round2(b.salesValue);
     b.profit = round2(b.salesValue - b.investment);
   }
-
-  const vendido = summary.byAvailability.vendido;
-  summary.realizedProfit = round2(vendido.profit);
-  summary.pendingProfit = round2(summary.byAvailability.disponible.profit + summary.byAvailability.agotado.profit);
 
   return summary;
 }

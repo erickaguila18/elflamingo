@@ -8,13 +8,16 @@ import { DEFAULT_FILTERS } from "../public/js/filters.js";
 
 const money = (n) => escapeHtml(formatPrice(n, APP));
 
-// Criterio de aceptación RF-10 (spec): ejemplo A + B
+// Criterio de aceptación RF-10 (spec): ejemplo A + B (1 pieza en existencia cada uno)
 const A = { id: "a", price: 100, availability: "disponible" }; // costo 60
-const B = { id: "b", price: 200, availability: "agotado" }; // costo 150
-const COSTS = { a: 60, b: 150 };
+const B = { id: "b", price: 200, availability: "disponible" }; // costo 150
+const PRIV_AB = {
+  a: { cost: 60, stock: 1, sold: 0 },
+  b: { cost: 150, stock: 1, sold: 0 },
+};
 
 // 2 productos, inversión 210, valor de venta 300, ganancia 90, margen 30% (RF-10)
-const summaryAB = () => summarize([A, B], COSTS);
+const summaryAB = () => summarize([A, B], PRIV_AB);
 
 test("aparecen los cuatro títulos", () => {
   const html = summaryHTML(summaryAB());
@@ -31,15 +34,35 @@ test("los importes formateados del ejemplo A + B de la spec", () => {
   assert.ok(html.includes("Margen: 30%"), "margen 30%");
 });
 
-test("Productos muestra el total con N disponibles · N agotados · N vendidos", () => {
+test("Productos muestra N productos y M piezas en existencia · K vendidas", () => {
   const html = summaryHTML(summaryAB());
-  assert.ok(html.includes("1 disponibles · 1 agotados · 0 vendidos"), "1 disponibles · 1 agotados · 0 vendidos");
+  assert.ok(html.includes("2 productos"), "2 productos");
+  assert.ok(html.includes("2 piezas en existencia · 0 vendidas"), "2 piezas en existencia · 0 vendidas");
+  assert.ok(!html.includes("disponibles"), "ya no muestra el desglose de disponibilidad");
+});
+
+test("Productos con existencias: 3 piezas en existencia · 3 vendidas", () => {
+  const html = summaryHTML(summarize(
+    [
+      { id: "a", price: 100, availability: "disponible" },
+      { id: "b", price: 200, availability: "disponible" },
+    ],
+    {
+      a: { cost: 60, stock: 3, sold: 2 },
+      b: { cost: 150, stock: 0, sold: 1 },
+    }
+  ));
+  assert.ok(html.includes("2 productos"), "2 productos");
+  assert.ok(html.includes("3 piezas en existencia · 3 vendidas"), "3 piezas en existencia · 3 vendidas");
 });
 
 /* ---------- ganancia realizada vs por realizar (RF-10 + RF-12) ---------- */
 
 // A disponible 100/60 + B vendido 200/150 → total 90, realizada 50, por realizar 40, 1 vendido
-const summarySold = () => summarize([A, { id: "b", price: 200, availability: "vendido" }], COSTS);
+const summarySold = () => summarize(
+  [A, { id: "b", price: 200, availability: "vendido" }],
+  { a: { cost: 60, stock: 1, sold: 0 }, b: { cost: 150, stock: 0, sold: 1 } }
+);
 
 test("ganancia estimada total + debajo 'Realizada: X · Por realizar: Y'", () => {
   const html = summaryHTML(summarySold());
@@ -56,9 +79,10 @@ test("la línea de ganancia sale también sin vendidos (realizada 0, todo por re
   assert.ok(html.includes(`Realizada: ${money(0)} · Por realizar: ${money(90)}`));
 });
 
-test("Productos cuenta los vendidos", () => {
+test("Productos cuenta las piezas vendidas", () => {
   const html = summaryHTML(summarySold());
-  assert.ok(html.includes("1 disponibles · 0 agotados · 1 vendidos"), "1 disponibles · 0 agotados · 1 vendidos");
+  assert.ok(html.includes("2 productos"), "2 productos");
+  assert.ok(html.includes("1 piezas en existencia · 1 vendidas"), "1 pieza en existencia y 1 vendida");
 });
 
 test("la línea de 'sin costo' solo aparece cuando withoutCost > 0", () => {
@@ -85,9 +109,10 @@ test("no aparece 'Margen' cuando marginPct es null", () => {
   assert.ok(!noCost.includes("Margen"), "sin costo no muestra margen");
 });
 
-test("nota pequeña 'Se cuenta 1 unidad por producto'", () => {
+test("nota pequeña 'Importes calculados con existencias y piezas vendidas'", () => {
   const html = summaryHTML(summaryAB());
-  assert.ok(html.includes("Se cuenta 1 unidad por producto"));
+  assert.ok(html.includes("Importes calculados con existencias y piezas vendidas"));
+  assert.ok(!html.includes("Se cuenta 1 unidad por producto"), "ya no aparece la nota de 1 unidad");
 });
 
 test("ganancia en clase ok si es positiva y bad si es negativa", () => {

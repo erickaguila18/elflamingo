@@ -2,30 +2,71 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { summarize } from "../public/js/stats.js";
 
-test("ejemplo de la spec: A disponible 100/60 + B agotado 200/150", () => {
+const priv = (entries) => entries;
+
+test("ejemplo de la spec: A disponible 100/60 (stock 1) + B agotado 200/150 (stock 0)", () => {
   const products = [
     { id: "a", price: 100, availability: "disponible" },
     { id: "b", price: 200, availability: "agotado" },
   ];
-  const r = summarize(products, { a: 60, b: 150 });
+  const r = summarize(products, priv({ a: { cost: 60 }, b: { cost: 150 } }));
   assert.deepEqual(r, {
     totalProducts: 2,
     available: 1,
     soldOut: 1,
     sold: 0,
+    stockUnits: 1,
+    soldUnits: 0,
     withCost: 2,
     withoutCost: 0,
-    investment: 210,
-    salesValue: 300,
-    profit: 90,
-    marginPct: 30,
+    investment: 60,
+    salesValue: 100,
+    profit: 40,
+    marginPct: 40,
     realizedProfit: 0,
-    pendingProfit: 90,
+    pendingProfit: 40,
     byAvailability: {
       disponible: { count: 1, investment: 60, salesValue: 100, profit: 40 },
-      agotado: { count: 1, investment: 150, salesValue: 200, profit: 50 },
+      agotado: { count: 1, investment: 0, salesValue: 0, profit: 0 },
       vendido: { count: 0, investment: 0, salesValue: 0, profit: 0 },
     },
+  });
+});
+
+test("ejemplo por unidades: A 100/60 stock 3 sold 2 + B 200/150 stock 0 sold 1", () => {
+  const products = [
+    { id: "a", price: 100, availability: "disponible" },
+    { id: "b", price: 200, availability: "disponible" },
+  ];
+  const r = summarize(products, priv({
+    a: { cost: 60, stock: 3, sold: 2 },
+    b: { cost: 150, stock: 0, sold: 1 },
+  }));
+
+  assert.equal(r.totalProducts, 2);
+  assert.equal(r.available, 1, "A sigue disponible (stock 3)");
+  assert.equal(r.soldOut, 0);
+  assert.equal(r.sold, 1, "B se deriva vendido (stock 0, sold 1)");
+  assert.equal(r.stockUnits, 3);
+  assert.equal(r.soldUnits, 3);
+  assert.equal(r.withCost, 2);
+  assert.equal(r.withoutCost, 0);
+
+  // inversión 5×60 + 1×150 = 450 · venta 5×100 + 1×200 = 700
+  assert.equal(r.investment, 450);
+  assert.equal(r.salesValue, 700);
+  assert.equal(r.profit, 250);
+  assert.equal(r.marginPct, 35.7);
+
+  // realizada 2×40 + 1×50 = 130 · por realizar 3×40 = 120 · estimada 250
+  assert.equal(r.realizedProfit, 130);
+  assert.equal(r.pendingProfit, 120);
+  assert.equal(r.realizedProfit + r.pendingProfit, 250);
+
+  assert.deepEqual(r.byAvailability, {
+    disponible: { count: 1, investment: 300, salesValue: 500, profit: 200 },
+    agotado: { count: 0, investment: 0, salesValue: 0, profit: 0 },
+    vendido: { count: 1, investment: 150, salesValue: 200, profit: 50 },
   });
 });
 
@@ -36,6 +77,8 @@ test("catálogo vacío: todos los totales son 0 y el margen no se muestra", () =
     available: 0,
     soldOut: 0,
     sold: 0,
+    stockUnits: 0,
+    soldUnits: 0,
     withCost: 0,
     withoutCost: 0,
     investment: 0,
@@ -53,32 +96,63 @@ test("catálogo vacío: todos los totales son 0 y el margen no se muestra", () =
   assert.deepEqual(summarize([]), r);
 });
 
-test("producto sin costo registrado: no entra en los cálculos de dinero y se informa", () => {
+test("producto antiguo sin stock: disponible → stock 1/sold 0; agotado → 0/0; vendido → 0/1", () => {
+  const products = [
+    { id: "a", price: 100, availability: "disponible" },
+    { id: "b", price: 100, availability: "agotado" },
+    { id: "c", price: 100, availability: "vendido" },
+  ];
+  const r = summarize(products, priv({ a: { cost: 60 }, b: { cost: 60 }, c: { cost: 60 } }));
+  assert.equal(r.stockUnits, 1);
+  assert.equal(r.soldUnits, 1);
+  assert.equal(r.available, 1);
+  assert.equal(r.soldOut, 1);
+  assert.equal(r.sold, 1);
+  // inversión: 60×1 + 60×0 + 60×1 = 120 · venta: 100×1 + 0 + 100×1 = 200
+  assert.equal(r.investment, 120);
+  assert.equal(r.salesValue, 200);
+  assert.equal(r.profit, 80);
+  assert.equal(r.realizedProfit, 40);
+  assert.equal(r.pendingProfit, 40);
+});
+
+test("producto sin costo registrado: cuenta piezas pero no entra en los cálculos de dinero", () => {
   const products = [
     { id: "a", price: 100, availability: "disponible" },
     { id: "b", price: 200, availability: "agotado" },
   ];
-  const r = summarize(products, { a: 60 }); // b sin costo en products_private
+  const r = summarize(products, priv({
+    a: { cost: 60, stock: 2, sold: 0 },
+    b: { stock: 5, sold: 4 }, // sin costo
+  }));
   assert.equal(r.totalProducts, 2);
+  assert.equal(r.stockUnits, 7);
+  assert.equal(r.soldUnits, 4);
   assert.equal(r.withCost, 1);
   assert.equal(r.withoutCost, 1);
-  assert.equal(r.investment, 60);
-  assert.equal(r.salesValue, 100);
-  assert.equal(r.profit, 40);
+  assert.equal(r.investment, 120);
+  assert.equal(r.salesValue, 200);
+  assert.equal(r.profit, 80);
   assert.equal(r.marginPct, 40);
-  // sigue contando en totalProducts y en su bucket de disponibilidad
-  assert.equal(r.byAvailability.agotado.count, 1);
-  assert.deepEqual(r.byAvailability.agotado, { count: 1, investment: 0, salesValue: 0, profit: 0 });
+  // sigue contando en totalProducts y en su cubeta de disponibilidad derivada
+  assert.equal(r.available, 2, "A y B tienen stock > 0");
+  assert.deepEqual(r.byAvailability.disponible, { count: 2, investment: 120, salesValue: 200, profit: 80 });
 });
 
-test("costo inválido (NaN o texto): no entra en los cálculos de dinero", () => {
+test("costo inválido (NaN o texto): no entra en los cálculos de dinero, pero sí sus piezas", () => {
   const products = [
     { id: "a", price: 100, availability: "disponible" },
     { id: "b", price: 200, availability: "disponible" },
     { id: "c", price: 300, availability: "disponible" },
   ];
-  const r = summarize(products, { a: 60, b: NaN, c: "abc" });
+  const r = summarize(products, priv({
+    a: { cost: 60, stock: 1, sold: 0 },
+    b: { cost: NaN, stock: 2, sold: 1 },
+    c: { cost: "abc", stock: 3, sold: 2 },
+  }));
   assert.equal(r.totalProducts, 3);
+  assert.equal(r.stockUnits, 6);
+  assert.equal(r.soldUnits, 3);
   assert.equal(r.withCost, 1);
   assert.equal(r.withoutCost, 2);
   assert.equal(r.investment, 60);
@@ -88,8 +162,10 @@ test("costo inválido (NaN o texto): no entra en los cálculos de dinero", () =>
 
 test("sin costo numérico válido en todo el catálogo: totales de dinero 0 y margen null", () => {
   const products = [{ id: "a", price: 100, availability: "disponible" }];
-  const r = summarize(products, { a: NaN });
+  const r = summarize(products, priv({ a: { cost: NaN, stock: 2, sold: 1 } }));
   assert.equal(r.withoutCost, 1);
+  assert.equal(r.stockUnits, 2);
+  assert.equal(r.soldUnits, 1);
   assert.equal(r.investment, 0);
   assert.equal(r.salesValue, 0);
   assert.equal(r.profit, 0);
@@ -101,29 +177,57 @@ test("precio numérico inválido: no entra en los cálculos de dinero", () => {
     { id: "a", price: NaN, availability: "disponible" },
     { id: "b", price: "100", availability: "disponible" },
   ];
-  const r = summarize(products, { a: 60, b: 60 });
+  const r = summarize(products, priv({
+    a: { cost: 60, stock: 1, sold: 0 },
+    b: { cost: 60, stock: 1, sold: 0 },
+  }));
   assert.equal(r.totalProducts, 2);
   assert.equal(r.withoutCost, 2);
+  assert.equal(r.stockUnits, 2);
   assert.equal(r.investment, 0);
   assert.equal(r.salesValue, 0);
   assert.equal(r.profit, 0);
   assert.equal(r.marginPct, null);
 });
 
-test("desglose por disponibilidad: count, investment, salesValue, profit", () => {
+test("desglose por disponibilidad derivada: count, investment, salesValue, profit", () => {
   const products = [
     { id: "a", price: 100, availability: "disponible" },
-    { id: "b", price: 50, availability: "disponible" },
-    { id: "c", price: 200, availability: "agotado" },
+    { id: "b", price: 50, availability: "agotado" },
+    { id: "c", price: 200, availability: "vendido" },
   ];
-  const r = summarize(products, { a: 60, b: 20, c: 150 });
-  assert.equal(r.available, 2);
+  const r = summarize(products, priv({
+    a: { cost: 60, stock: 2, sold: 0 },
+    b: { cost: 20, stock: 0, sold: 0 },
+    c: { cost: 150, stock: 0, sold: 3 },
+  }));
+  assert.equal(r.available, 1);
   assert.equal(r.soldOut, 1);
-  assert.deepEqual(r.byAvailability.disponible, { count: 2, investment: 80, salesValue: 150, profit: 70 });
-  assert.deepEqual(r.byAvailability.agotado, { count: 1, investment: 150, salesValue: 200, profit: 50 });
-  assert.equal(r.investment, 230);
-  assert.equal(r.salesValue, 350);
-  assert.equal(r.profit, 120);
+  assert.equal(r.sold, 1);
+  assert.deepEqual(r.byAvailability.disponible, { count: 1, investment: 120, salesValue: 200, profit: 80 });
+  assert.deepEqual(r.byAvailability.agotado, { count: 1, investment: 0, salesValue: 0, profit: 0 });
+  assert.deepEqual(r.byAvailability.vendido, { count: 1, investment: 450, salesValue: 600, profit: 150 });
+  assert.equal(r.investment, 570);
+  assert.equal(r.salesValue, 800);
+  assert.equal(r.profit, 230);
+});
+
+test("la disponibilidad se deriva de stock/sold aunque availability sea otro valor", () => {
+  const products = [
+    { id: "a", price: 100, availability: "vendido" }, // stock 2 → disponible
+    { id: "b", price: 100, availability: "disponible" }, // stock 0 sold 2 → vendido
+    { id: "c", price: 100, availability: "otro" }, // stock 0 sold 0 → agotado
+  ];
+  const r = summarize(products, priv({
+    a: { cost: 50, stock: 2, sold: 0 },
+    b: { cost: 50, stock: 0, sold: 2 },
+    c: { cost: 50, stock: 0, sold: 0 },
+  }));
+  assert.equal(r.available, 1);
+  assert.equal(r.sold, 1);
+  assert.equal(r.soldOut, 1);
+  assert.equal(r.stockUnits, 2);
+  assert.equal(r.soldUnits, 2);
 });
 
 test("redondeo: 0.1 + 0.2 no deja errores de coma flotante", () => {
@@ -131,7 +235,10 @@ test("redondeo: 0.1 + 0.2 no deja errores de coma flotante", () => {
     { id: "a", price: 0.1, availability: "disponible" },
     { id: "b", price: 0.2, availability: "disponible" },
   ];
-  const r = summarize(products, { a: 0, b: 0 });
+  const r = summarize(products, priv({
+    a: { cost: 0, stock: 1, sold: 0 },
+    b: { cost: 0, stock: 1, sold: 0 },
+  }));
   assert.equal(r.salesValue, 0.3);
   assert.equal(r.profit, 0.3);
   assert.equal(r.marginPct, 100);
@@ -139,47 +246,50 @@ test("redondeo: 0.1 + 0.2 no deja errores de coma flotante", () => {
 
 test("redondeo: importes a 2 decimales y margen a 1 decimal", () => {
   // 100/3 con costo 0 → valor de venta 33.33
-  const r = summarize([{ id: "a", price: 100 / 3, availability: "disponible" }], { a: 0 });
+  const r = summarize([{ id: "a", price: 100 / 3, availability: "disponible" }], priv({
+    a: { cost: 0, stock: 1, sold: 0 },
+  }));
   assert.equal(r.salesValue, 33.33);
   assert.equal(r.investment, 0);
   assert.equal(r.profit, 33.33);
 
   // profit 1 / salesValue 3 → 33.333... → 33.3
-  const m = summarize([{ id: "x", price: 3, availability: "disponible" }], { x: 2 });
+  const m = summarize([{ id: "x", price: 3, availability: "disponible" }], priv({
+    x: { cost: 2, stock: 1, sold: 0 },
+  }));
   assert.equal(m.profit, 1);
   assert.equal(m.marginPct, 33.3);
 });
 
-test("cada producto cuenta como 1 unidad (no hay campo de cantidad)", () => {
+test("las piezas salen de stock/sold; un campo quantity suelto no se usa", () => {
   const products = [{ id: "a", price: 100, availability: "disponible", quantity: 5 }];
-  const r = summarize(products, { a: 60 });
+  const r = summarize(products, priv({ a: { cost: 60, stock: 4, sold: 1 } }));
   assert.equal(r.totalProducts, 1);
-  assert.equal(r.investment, 60);
-  assert.equal(r.salesValue, 100);
-  assert.equal(r.profit, 40);
+  assert.equal(r.stockUnits, 4);
+  assert.equal(r.soldUnits, 1);
+  assert.equal(r.investment, 300);
+  assert.equal(r.salesValue, 500);
+  assert.equal(r.profit, 200);
 });
 
-/* ---------- vendidos: sold, bucket vendido, realizedProfit, pendingProfit (RF-10 + RF-12) ---------- */
+/* ---------- vendidos ---------- */
 
-test("ejemplo spec vendido: A disponible 100/60 + B vendido 200/150", () => {
+test("ejemplo spec vendido: A disponible 100/60 + B vendido 200/150 (antiguos)", () => {
   const products = [
     { id: "a", price: 100, availability: "disponible" },
     { id: "b", price: 200, availability: "vendido" },
   ];
-  const r = summarize(products, { a: 60, b: 150 });
-  // 2 productos: 1 disponible, 0 agotados, 1 vendido
+  const r = summarize(products, priv({ a: { cost: 60 }, b: { cost: 150 } }));
   assert.equal(r.totalProducts, 2);
   assert.equal(r.available, 1);
   assert.equal(r.soldOut, 0);
   assert.equal(r.sold, 1);
-  // los totales de dinero siguen incluyendo todos los productos con costo válido
   assert.equal(r.withCost, 2);
   assert.equal(r.withoutCost, 0);
   assert.equal(r.investment, 210);
   assert.equal(r.salesValue, 300);
   assert.equal(r.profit, 90);
   assert.equal(r.marginPct, 30);
-  // ganancia realizada vs por realizar
   assert.equal(r.realizedProfit, 50);
   assert.equal(r.pendingProfit, 40);
   assert.deepEqual(r.byAvailability.vendido, { count: 1, investment: 150, salesValue: 200, profit: 50 });
@@ -192,46 +302,63 @@ test("catálogo sin vendidos: sold 0, cubeta vendido vacía y realizedProfit 0",
     { id: "a", price: 100, availability: "disponible" },
     { id: "b", price: 200, availability: "agotado" },
   ];
-  const r = summarize(products, { a: 60, b: 150 });
+  const r = summarize(products, priv({ a: { cost: 60 }, b: { cost: 150 } }));
   assert.equal(r.sold, 0);
   assert.equal(r.realizedProfit, 0);
-  assert.equal(r.pendingProfit, 90); // sin vendidos, todo es por realizar
+  assert.equal(r.pendingProfit, 40); // A (stock 1) es lo único por realizar; B agotado tiene stock 0
   assert.deepEqual(r.byAvailability.vendido, { count: 0, investment: 0, salesValue: 0, profit: 0 });
 });
 
-test("vendido sin costo válido: no entra en los cálculos de dinero; sigue contando como vendido", () => {
+test("vendido sin costo válido: no entra en dinero; sigue contando como vendido y sus piezas", () => {
   const products = [
     { id: "a", price: 100, availability: "disponible" },
     { id: "b", price: 200, availability: "vendido" },
   ];
-  for (const costs of [{ a: 60 }, { a: 60, b: NaN }, { a: 60, b: "abc" }]) {
-    const r = summarize(products, costs);
-    assert.equal(r.sold, 1, `vendido cuenta con costos ${JSON.stringify(costs)}`);
+  for (const entry of [
+    { stock: 0, sold: 3 },
+    { cost: NaN, stock: 0, sold: 3 },
+    { cost: "abc", stock: 0, sold: 3 },
+  ]) {
+    const r = summarize(products, priv({ a: { cost: 60 }, b: entry }));
+    assert.equal(r.sold, 1, `vendido cuenta con priv ${JSON.stringify(entry)}`);
+    assert.equal(r.soldUnits, 3);
     assert.equal(r.withoutCost, 1);
     assert.equal(r.withCost, 1);
     assert.equal(r.investment, 60);
     assert.equal(r.salesValue, 100);
     assert.equal(r.profit, 40);
-    // no aporta nada a la ganancia realizada; lo pendiente no cambia
     assert.equal(r.realizedProfit, 0);
     assert.equal(r.pendingProfit, 40);
     assert.deepEqual(r.byAvailability.vendido, { count: 1, investment: 0, salesValue: 0, profit: 0 });
   }
 });
 
-test("estados distintos de 'disponible' y 'vendido' siguen yendo a 'agotado'", () => {
+test("estados sin stock distinto de 'disponible' y 'vendido' van a 'agotado'", () => {
   const products = [
     { id: "a", price: 100, availability: "agotado" },
     { id: "b", price: 100, availability: "otro" },
     { id: "c", price: 100 }, // sin availability
   ];
-  const r = summarize(products, { a: 50, b: 50, c: 50 });
+  const r = summarize(products, priv({ a: { cost: 50 }, b: { cost: 50 }, c: { cost: 50 } }));
   assert.equal(r.available, 0);
   assert.equal(r.sold, 0);
   assert.equal(r.soldOut, 3);
   assert.equal(r.byAvailability.agotado.count, 3);
   assert.equal(r.byAvailability.vendido.count, 0);
-  // un agotado cuenta como pendiente de realizar, no como realizada
   assert.equal(r.realizedProfit, 0);
-  assert.equal(r.pendingProfit, 150);
+  assert.equal(r.pendingProfit, 0);
+});
+
+test("compatibilidad: un mapa { id: cost } se interpreta con legacyStock", () => {
+  const products = [
+    { id: "a", price: 100, availability: "disponible" },
+    { id: "b", price: 200, availability: "vendido" },
+  ];
+  const r = summarize(products, { a: 60, b: 150 });
+  assert.equal(r.stockUnits, 1);
+  assert.equal(r.soldUnits, 1);
+  assert.equal(r.investment, 210);
+  assert.equal(r.salesValue, 300);
+  assert.equal(r.realizedProfit, 50);
+  assert.equal(r.pendingProfit, 40);
 });

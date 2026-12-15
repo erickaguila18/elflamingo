@@ -164,15 +164,14 @@ export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog =
 
 /* Resumen del panel admin (RF-10): `s` es el resultado de summarize().
 - Cuatro tarjetas: Productos · Inversión total · Valor de venta · Ganancia estimada.
-- Productos: «N disponibles · N agotados · N vendidos».
+- Productos: «N productos» y debajo «M piezas en existencia · K vendidas».
 - Ganancia estimada: total + «Realizada: X · Por realizar: Y» (+ «Margen: X%»).
 - Todo texto dinámico por escapeHtml; importes con formatPrice + APP. */
 export function summaryHTML(s) {
   const num = (n) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
   const total = num(s?.totalProducts);
-  const available = num(s?.available);
-  const soldOut = num(s?.soldOut);
-  const sold = num(s?.sold);
+  const stockUnits = num(s?.stockUnits);
+  const soldUnits = num(s?.soldUnits);
   const withoutCost = num(s?.withoutCost);
   const profit = num(s?.profit);
   const realizedProfit = num(s?.realizedProfit);
@@ -191,7 +190,7 @@ export function summaryHTML(s) {
     + (hasMargin ? `<p class="summary-sub">Margen: ${h(String(marginPct))}%</p>` : "");
 
   const cards = [
-    card("Productos", h(String(total)), `<p class="summary-sub">${h(String(available))} disponibles · ${h(String(soldOut))} agotados · ${h(String(sold))} vendidos</p>`),
+    card("Productos", h(`${total} productos`), `<p class="summary-sub">${h(`${stockUnits} piezas en existencia · ${soldUnits} vendidas`)}</p>`),
     card("Inversión total", h(money(num(s?.investment)))),
     card("Valor de venta", h(money(num(s?.salesValue)))),
     card("Ganancia estimada", h(money(profit)), profitSub, profitClass),
@@ -203,6 +202,6 @@ export function summaryHTML(s) {
 
   return `<section class="summary" aria-label="Resumen del panel">
     ${cards}${withoutCostNote}
-    <p class="summary-note">Se cuenta 1 unidad por producto</p>
+    <p class="summary-note">Importes calculados con existencias y piezas vendidas</p>
   </section>`;
 }
