@@ -45,6 +45,17 @@ export async function saveContact(number) {
   await setDoc(doc(db, "site", "contact"), { whatsapp: number, updatedAt: serverTimestamp() });
 }
 
+// RF-18: ajustes del sitio (site/settings); devuelve el objeto o null si no existe.
+export async function getSiteSettings() {
+  const s = await getDoc(doc(db, "site", "settings"));
+  return s.exists() ? s.data() : null;
+}
+
+// RF-18: guarda los ajustes del sitio (solo admin por reglas de Firestore).
+export async function saveSiteSettings(site) {
+  await setDoc(doc(db, "site", "settings"), { ...site, updatedAt: serverTimestamp() });
+}
+
 // RF-13: catálogos públicos en la colección catalogs; devuelve [{id, ...datos}].
 export async function listCatalogs() {
   const snap = await getDocs(collection(db, "catalogs"));

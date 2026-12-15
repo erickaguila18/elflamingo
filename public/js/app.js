@@ -1,7 +1,7 @@
 import { auth, authM } from "./firebase.js";
 import * as store from "./store.js";
 import { parseRoute } from "./router.js";
-import { detailHTML, catalogNavHTML, homeHTML, catalogPageHTML } from "./views.js";
+import { detailHTML, catalogNavHTML, homeHTML, catalogPageHTML, socialsHTML } from "./views.js";
 import { escapeHtml as h } from "./format.js";
 import { APP } from "./config.js";
 import { describeError } from "./errors.js";
@@ -11,11 +11,52 @@ import { DEFAULT_CATALOGS, resolveCatalogs, catalogOf } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
 import { DEFAULT_FILTERS, parseFilterNumber } from "./filters.js";
 import { showAdmin } from "./admin.js";
+import { DEFAULT_SITE, normalizeSite, readableTextColor, loadSiteCache, saveSiteCache } from "./site-settings.js";
 
 const $app = document.getElementById("app");
+const $footer = document.getElementById("siteFooter");
 let user = null, cache = null;
 let filters = { ...DEFAULT_FILTERS };
 let catalogsCache = null;
+let currentSite = DEFAULT_SITE;
+
+/* RF-18: aplica nombre, título, pie, redes y variables de color del sitio. */
+export function applySite(site) {
+  const s = normalizeSite(site);
+  currentSite = s;
+  document.title = `${s.siteName} · Catálogo`;
+  const brand = document.getElementById("brandName");
+  if (brand) brand.textContent = s.siteName;
+  const footerText = document.getElementById("footerText");
+  if (footerText) footerText.textContent = s.footerText;
+  const footerSocials = document.getElementById("footerSocials");
+  if (footerSocials) footerSocials.innerHTML = socialsHTML(s.socials);
+  const style = document.documentElement.style;
+  style.setProperty("--blue", s.mainColor);
+  style.setProperty("--on-blue", readableTextColor(s.mainColor));
+  style.setProperty("--navy", s.headerColor);
+  style.setProperty("--on-navy", readableTextColor(s.headerColor));
+  style.setProperty("--footer-bg", s.footerColor);
+  style.setProperty("--footer-ink", readableTextColor(s.footerColor));
+}
+
+function getStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
+
+/* RF-18: primero la caché local; después Firestore (si falla, se queda la caché/predeterminados). */
+async function initSite() {
+  const storage = getStorage();
+  applySite(loadSiteCache(storage));
+  try {
+    const remote = await store.getSiteSettings();
+    const site = normalizeSite(remote);
+    applySite(site);
+    saveSiteCache(storage, site);
+  } catch {
+    // Sin conexión o sin permisos de lectura: se conserva lo aplicado desde la caché.
+  }
+}
 
 const toast = (m) => { const t = document.getElementById("toast"); t.textContent = m; t.className = "on"; setTimeout(() => (t.className = ""), 2500); };
 const products = async () => (cache ??= await store.listProducts());
@@ -30,6 +71,8 @@ async function loadCatalogs() {
 
 async function render() {
   const r = parseRoute(location.hash);
+  // RF-18: el pie público no se muestra en el panel admin.
+  if ($footer) $footer.hidden = r.name === "admin";
   $app.innerHTML = '<p class="msg">Cargando…</p>';
   try {
     if (r.name === "list") {
@@ -119,7 +162,7 @@ function bindFilters({ catalogs, route }) {
 async function showDetail(id) {
   const [p, catalogs] = await Promise.all([store.getProduct(id), loadCatalogs()]);
   if (!p) { $app.innerHTML = '<p class="msg">Este producto ya no existe. <a href="#/">Ver catálogo</a></p>'; return; }
-  document.title = `${p.name} · El Flamingo`;
+  document.title = `${p.name} · ${currentSite.siteName}`;
   // RF-11: número de WhatsApp desde Firestore (site/contact); si falla, el de config.js
   let whatsapp = APP.whatsapp;
   try { whatsapp = resolveWhatsapp(await store.getContact(), APP.whatsapp); }
@@ -136,6 +179,7 @@ async function showDetail(id) {
 /* ---------- Arranque ---------- */
 window.addEventListener("hashchange", render);
 initSettings();
+initSite();
 authM.onAuthStateChanged(auth, (u) => {
   const was = !!user; user = u;
   document.getElementById("adminLink").innerHTML = `${iconHTML("fi-rr-user")}${u ? "Panel" : "Admin"}`;

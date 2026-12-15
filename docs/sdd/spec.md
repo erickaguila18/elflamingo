@@ -69,6 +69,13 @@
   - Productos antiguos sin `stock`: «disponible» equivale a `{stock: 1, sold: 0}`; «agotado» a `{stock: 0, sold: 0}`; «vendido» a `{stock: 0, sold: 1}`.
   - `stock` y `sold` viven solo en `products_private`; el público ve únicamente `availability`.
   - La lógica pura vive en `stock.js` (`normalizeStock`, `availabilityFor`, `legacyStock`, `resolveStock`, `sellOne`, `undoSale`).
+- **RF-18 Sitio personalizable**: el admin configura el nombre del sitio, el texto del pie de página (por defecto «Desarrollado por Enkodo v1.0»), tres colores (principal, encabezado y pie) y una lista de redes sociales a partir de enlaces. Se guardan en Firestore en `site/settings` (lectura pública, escritura admin; la regla `site/{doc}` ya existe). El sitio público muestra el nombre en el encabezado y en el título de la pestaña, y el pie de página en todas las páginas públicas (no en el panel).
+  - Un color inválido se rechaza o se reemplaza por el predeterminado (hex válido `#rgb` o `#rrggbb`, normalizado a `#rrggbb` en minúsculas).
+  - El texto del pie se pinta siempre como texto, nunca como HTML.
+  - Un enlace de red social solo puede ser `http` o `https`; si no trae esquema se antepone `https://`.
+  - La red se detecta por el dominio (sin `www` ni `m.`) y muestra su icono; si no se reconoce, icono genérico de enlace.
+  - El texto del pie se ve legible sobre cualquier color de fondo (color de texto calculado por contraste WCAG).
+  - Si Firestore falla o no hay ajustes, se usan los predeterminados.
 - **RF-15 Identidad visual e iconos**: todo el sitio usa iconos Uicons (regular rounded) con `aria-hidden` y siempre acompañados de texto o `aria-label`; si el CDN de iconos falla, la app sigue siendo usable; el pie de página incluye la atribución a Uicons; los temas claro y oscuro se mantienen intactos.
   - Los iconos se pintan con `iconHTML(name)` de `icons.js`; el nombre se valida con `normalizeIcon` y un nombre inválido cae en `fi-rr-box`.
   - La hoja de iconos se carga con versión fijada `4.0.0` desde el CDN; la de marcas se usa solo para `fi-brands-*` (por ejemplo, WhatsApp).
@@ -119,6 +126,14 @@
 - Dada una ruta `#/admin/<pestaña>` válida, entonces la pestaña activa lleva `aria-selected="true"` y su panel es el único visible; una pestaña desconocida o `#/admin` muestra Resumen (RF-16).
 - Dado que el admin cambia de pestaña, entonces el hash se actualiza a la ruta de esa pestaña sin recargar los datos; al recargar la página se conserva la pestaña indicada por la ruta (RF-16).
 - Dado el Inventario, entonces muestra el selector de catálogo, la búsqueda por nombre y los productos de a 15 con el botón «Mostrar más» cuando hay más; Editar desde Inventario abre Crear con el formulario cargado (RF-16).
+- Dado un color inválido en `site/settings` (p. ej. `red`, `#12`, `#gggggg`), entonces se rechaza o se reemplaza por el color predeterminado correspondiente (RF-18).
+- Dado un texto de pie con `<b>hola</b>` o `<script>`, entonces se muestra literalmente como texto en el pie y no se interpreta como HTML (RF-18).
+- Dado un enlace `javascript:alert(1)`, `data:text/html,...` o `ftp://...`, entonces no se acepta como red social; solo se aceptan enlaces `http`/`https` (RF-18).
+- Dado un enlace a `instagram.com`, `www.tiktok.com`, `m.youtube.com`, `youtu.be`, `x.com`, `twitter.com`, `wa.me`, `t.me`, `linkedin.com` o similar, entonces se detecta su red y se muestra su icono de marca; un dominio desconocido muestra el icono genérico de enlace con su dominio como etiqueta (RF-18).
+- Dado un color de pie claro u oscuro, entonces el texto del pie usa `#10162a` o `#ffffff` según cuál dé mayor contraste WCAG (RF-18).
+- Dado que Firestore falla o `site/settings` no existe, entonces el sitio aplica los ajustes predeterminados (`El Flamingo`, «Desarrollado por Enkodo v1.0», colores predeterminados, sin redes) sin errores (RF-18).
+- Dado que hay ajustes guardados en caché (`elflamingo.site`) al arrancar, entonces se aplican primero y luego se actualiza la caché con lo leído de Firestore (RF-18).
+- Dado el panel admin (`#/admin`), entonces el pie de página público no se muestra; en el resto de rutas públicas sí se muestra con el nombre en el encabezado y el título de la pestaña «<nombre> · Catálogo» (RF-18).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins, paginación.

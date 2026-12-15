@@ -60,6 +60,12 @@
 - [x] T61 Formulario Crear/Editar con «Existencias» (entero ≥ 0, inicial 1), estado derivado «Se publicará como: …» y sin selector de disponibilidad; `buildProduct` y `validateProduct` con `stock` (RF-04 + RF-17)
 - [x] T62 Inventario con «Existencias: N · Vendidas: K», «Registrar venta» y «Revertir venta» usando `sellOne`/`undoOne`, refresco de lista y resumen con `summarize(list, listPrivate())` (RF-10 + RF-12 + RF-17)
 - [x] T63 ADR 0007: `stock`/`sold` privados y disponibilidad pública derivada (RF-17)
+- [x] T64 RF-18 «Sitio personalizable» en spec y plan + ADR 0008 (ajustes en `site/settings` con caché en localStorage) (RF-18)
+- [x] T65 Módulo `site-settings.js` con pruebas (`DEFAULT_SITE`, `normalizeHex`, `readableTextColor`, `normalizeSocialUrl`, `detectNetwork`, `normalizeSite`, `loadSiteCache`, `saveSiteCache`) (RF-18)
+- [x] T66 `getSiteSettings` / `saveSiteSettings` en `store.js` (lectura/escritura de `site/settings` con `updatedAt`) (RF-18)
+- [x] T67 `index.html`: `#brandName` en el encabezado y pie `#siteFooter` con `#footerText`, `#footerSocials` y atribución Uicons aparte (RF-18)
+- [x] T68 `socialsHTML` en `views.js` + pruebas (enlaces seguros, iconos por red, `aria-label`, escape) (RF-18)
+- [x] T69 `applySite` en `app.js` (título, nombre, pie y variables CSS; caché primero y Firestore después; pie oculto en el panel) y estilos con variables y respaldo (RF-18)
 
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 
