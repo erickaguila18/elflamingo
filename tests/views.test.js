@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML } from "../public/js/views.js";
+import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML } from "../public/js/views.js";
 import { summarize } from "../public/js/stats.js";
 import { formatPrice, escapeHtml } from "../public/js/format.js";
 import { APP } from "../public/js/config.js";
@@ -357,4 +357,55 @@ test("filterDialogHTML por defecto: precios vacíos, orden reciente y sin oculta
   assert.match(html, /id="maxPrice"[^>]*value=""/);
   assert.match(html, /<option value="recent" selected>Más recientes<\/option>/);
   assert.ok(!/id="hideSold"[^>]*checked/.test(html), "checkbox sin marcar");
+});
+
+/* ---------- redes sociales en el pie (RF-18) ---------- */
+
+test("socialsHTML pinta enlaces seguros con target, rel, aria-label e icono de la red", () => {
+  const html = socialsHTML([
+    "https://www.instagram.com/mitienda",
+    "facebook.com/mitienda",
+  ]);
+  assert.ok(html.includes('href="https://www.instagram.com/mitienda"'), "enlace Instagram");
+  assert.ok(html.includes('href="https://facebook.com/mitienda"'), "enlace Facebook normalizado");
+  assert.ok(html.includes('target="_blank"'), "abre en pestaña nueva");
+  assert.ok(html.includes('rel="noopener noreferrer"'), "rel seguro");
+  assert.ok(html.includes('aria-label="Instagram"'), "aria-label de Instagram");
+  assert.ok(html.includes('aria-label="Facebook"'), "aria-label de Facebook");
+  assert.ok(html.includes('<i class="fi fi-brands-instagram" aria-hidden="true"></i>'), "icono Instagram");
+  assert.ok(html.includes('<i class="fi fi-brands-facebook" aria-hidden="true"></i>'), "icono Facebook");
+});
+
+test("socialsHTML usa icono genérico y dominio como etiqueta si la red no se reconoce", () => {
+  const html = socialsHTML(["https://www.ejemplo.com/ruta"]);
+  assert.ok(html.includes('aria-label="ejemplo.com"'), "etiqueta con el dominio");
+  assert.ok(html.includes('<i class="fi fi-rr-link" aria-hidden="true"></i>'), "icono genérico de enlace");
+});
+
+test("socialsHTML descarta enlaces peligrosos o no http(s)", () => {
+  const html = socialsHTML([
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "ftp://ejemplo.com",
+    "https://t.me/canal",
+  ]);
+  assert.ok(!html.includes("javascript:"), "sin javascript:");
+  assert.ok(!html.includes("data:"), "sin data:");
+  assert.ok(!html.includes("ftp://"), "sin ftp:");
+  assert.ok(html.includes('href="https://t.me/canal"'), "conserva el enlace válido");
+  assert.ok(html.includes('aria-label="Telegram"'), "solo un enlace");
+});
+
+test("socialsHTML escapa el enlace y no inyecta HTML", () => {
+  const html = socialsHTML(['https://ejemplo.com/?x="><script>alert(1)</script>']);
+  assert.ok(!html.includes("<script>"), "sin etiqueta script");
+  assert.ok(html.includes("&lt;script&gt;"), "texto escapado");
+  assert.ok(html.includes("&quot;&gt;"), "comillas escapadas");
+});
+
+test("socialsHTML con lista vacía o no array devuelve cadena vacía", () => {
+  assert.equal(socialsHTML([]), "");
+  assert.equal(socialsHTML(null), "");
+  assert.equal(socialsHTML(undefined), "");
+  assert.equal(socialsHTML("instagram.com/a"), "");
 });

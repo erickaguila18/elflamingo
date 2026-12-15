@@ -22,7 +22,7 @@
 <body>
   <header class="top">
     <div class="topbar">
-      <a class="brand" href="#/">EL FLAMINGO</a>
+      <a class="brand" id="brandName" href="#/">El Flamingo</a>
       <nav class="topnav" aria-label="Navegación principal">
         <!-- fi-rr-apps: sección Catálogos (verificar en Uicons 4.0.0) -->
         <a class="top-link" href="#/"><i class="fi fi-rr-apps" aria-hidden="true"></i>Catálogos</a>
@@ -67,7 +67,11 @@
     </fieldset>
     <div class="actions"><button type="button" class="btn" id="closeSettings">Cerrar</button></div>
   </dialog>
-  <footer class="site-footer">Uicons by <a href="https://www.flaticon.com/uicons" target="_blank" rel="noopener">Flaticon</a></footer>
+  <footer id="siteFooter" class="site-footer">
+    <p id="footerText">Desarrollado por Enkodo v1.0</p>
+    <div id="footerSocials" class="footer-socials"></div>
+    <p class="footer-credit">Uicons by <a href="https://www.flaticon.com/uicons" target="_blank" rel="noopener">Flaticon</a></p>
+  </footer>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

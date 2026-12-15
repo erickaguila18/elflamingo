@@ -4,6 +4,7 @@ import { contactUrl } from "./contact.js";
 import { catalogOf } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
 import { DEFAULT_FILTERS, filterProducts, activeFilterCount } from "./filters.js";
+import { normalizeSocialUrl, detectNetwork } from "./site-settings.js";
 
 const money = (n) => formatPrice(n, APP);
 const SORT_OPTIONS = [
@@ -160,6 +161,17 @@ export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog =
       ${wa ? `<a class="btn wa" href="${h(wa)}" target="_blank" rel="noopener">${iconHTML("fi-brands-whatsapp")}${waLabel}</a>` : ""}
     </div>
   </article>`;
+}
+
+/* Redes sociales del pie (RF-18): enlaces http(s), icono por red, aria-label y escape. */
+export function socialsHTML(socials) {
+  const list = Array.isArray(socials) ? socials : [];
+  return list.map((raw) => {
+    const url = normalizeSocialUrl(raw);
+    if (!url) return "";
+    const net = detectNetwork(url);
+    return `<a class="social-link" href="${h(url)}" target="_blank" rel="noopener noreferrer" aria-label="${h(net.label)}">${iconHTML(net.icon)}</a>`;
+  }).join("");
 }
 
 /* Resumen del panel admin (RF-10): `s` es el resultado de summarize().
