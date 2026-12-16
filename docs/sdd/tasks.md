@@ -6,10 +6,10 @@
 - [x] T05 Vista detalle con galería (RF-03, RF-07)
 - [x] T06 Login y panel admin: alta, edición, borrado (RF-04, RF-05, RF-06)
 - [x] T07 CI de pruebas y workflow de GitHub Pages
-- [ ] T08 Configurar en consola: Auth email/contraseña, crear Firestore, pegar UID en reglas (ver README)
-- [ ] T09 Prueba manual extremo a extremo con datos reales
-- [ ] T10 Pruebas de reglas con Firebase Emulator (opcional)
-- [ ] T11 Número de WhatsApp en `config.js` (RF-08)
+- [x] T08 Configurar en consola: Auth email/contraseña, crear Firestore, pegar UID en reglas (ver README)
+- [x] T09 Prueba manual extremo a extremo con datos reales
+- [ ] T10 Pruebas de reglas con Firebase Emulator (opcional) (se hará con las pruebas de reglas con emulador)
+- [x] T11 Número de WhatsApp en `config.js` (RF-08) (reemplazada por RF-11: el número se configura desde el panel)
 - [x] T12 Corregir reset del formulario admin
 - [x] T13 Mensajes de error precisos
 - [x] T14 Módulo errors.js con pruebas
