@@ -84,6 +84,39 @@
   - Si el índice de Firestore no existe todavía, la app carga todo y pagina en el navegador sin mostrar error.
   - Los conteos de las tarjetas de catálogo salen de consultas de conteo y, si fallan, se ocultan.
   - El panel ofrece asignar el primer catálogo a los productos antiguos que no tienen `catalogId`.
+- **RF-20 Móvil primero (sitio público)**: en pantallas de hasta 760 px el sitio público se adapta sin cambiar el diseño de escritorio.
+  - El encabezado es compacto: marca, botón de búsqueda (`#searchToggle`) y botón de menú hamburguesa (`#menuBtn`). El buscador con su selector de tipo y el botón «Filtros» permanecen ocultos hasta pulsar el botón de búsqueda.
+  - El menú (`#drawer`) contiene el enlace Admin o Panel según haya sesión, un botón «Configuración» que abre el diálogo de configuración existente y las redes sociales del sitio.
+  - Los catálogos se muestran como fichas con desplazamiento horizontal y `scroll-snap`; el grid de productos usa 2 columnas; el panel de filtros se abre a pantalla completa.
+  - El detalle del producto muestra el botón de WhatsApp fijo en la parte inferior, con espacio suficiente en el contenido y `env(safe-area-inset-bottom)`.
+  - No hay desplazamiento horizontal desde 360 px de ancho. Los botones y enlaces táctiles miden al menos 44 × 44 px y los campos de texto usan 16 px.
+  - En escritorio todo se ve como hoy: el buscador y los botones de navegación permanecen visibles y el diseño no cambia.
+  - Criterios de aceptación:
+    - El botón de menú y el de búsqueda tienen `aria-expanded` y `aria-controls` coherentes con su panel (`drawer` y `searchPanel`).
+    - El menú se cierra con Esc, con el botón «Cerrar», al tocar fuera y al elegir un enlace.
+    - Al abrir la búsqueda el foco va al campo de texto.
+    - En escritorio todo se ve como hoy.
+- **RF-21 Panel móvil**: en pantallas de hasta 760 px el panel de administración se adapta para gestionar productos cómodamente desde el teléfono, sin cambiar el panel de escritorio.
+  - Las pestañas del panel se muestran como una barra de navegación fija en la parte inferior, con icono y etiqueta, que respeta `env(safe-area-inset-bottom)` y resalta la pestaña activa.
+  - El formulario de Crear sigue este orden de DOM y visual (sin `order` de CSS): Fotografías, Nombre, Catálogo, Precio al público, Precio de inversión, Existencias y Descripción. El campo de archivos mantiene `accept="image/*"` y `multiple`, sin `capture`, para elegir cámara o galería.
+  - Una barra de acción fija inferior mantiene visible el botón «Guardar producto» dentro del formulario.
+  - Los campos usan el teclado adecuado: `inputmode="decimal"` en los precios, `inputmode="numeric"` en existencias y `type="tel"` en el WhatsApp, con `enterkeyhint="next"` y `autocomplete="off"`.
+  - Cada fila del inventario muestra como acción principal «Registrar venta» y un menú «⋯» con Ver, Editar, Revertir venta y Borrar.
+  - Las tarjetas del resumen usan 2 columnas. Las tarjetas de la pestaña Sitio, incluidos los selectores de color, caben en una columna sin desplazamiento horizontal desde 360 px.
+  - Criterios de aceptación:
+    - El contenido nunca queda tapado por las barras fijas (pestañas y acción de guardar).
+    - Ningún botón táctil mide menos de 44 px.
+    - El menú «⋯» se cierra al elegir una opción y al tocar fuera.
+- **RF-22 Fotos desde el celular**: las fotos elegidas desde la cámara o la galería se comprimen en el navegador para subirlas de forma fiable desde el teléfono.
+  - Cada foto se comprime a JPEG con lado mayor de 900 px y reintentos de calidad (0.72, 0.55 y 0.4) hasta pesar como máximo 700 KB; si aún supera el límite, se reduce el lado mayor a 720 px y se reintenta. Una foto que no se pueda dejar bajo 700 KB se rechaza con un mensaje claro.
+  - Una imagen original de más de 20 MB se rechaza con un mensaje claro sin procesarla.
+  - Si el formato de la imagen no se puede leer, se muestra «Formato de imagen no compatible».
+  - Mientras se procesan las fotos aparece «Procesando fotos…» y el botón «Guardar producto» queda deshabilitado.
+  - El admin puede elegir cuál foto es la portada con el botón «Hacer portada», que la mueve al primer lugar; la miniatura se genera siempre de la primera foto. El máximo sigue siendo 4 fotografías.
+  - Los errores de cada foto se muestran en el campo de fotografías y el procesamiento continúa con las demás fotos seleccionadas.
+  - Criterios de aceptación:
+    - Una foto que no se pueda dejar bajo 700 KB se rechaza con un mensaje claro y no se guarda nada.
+    - La portada elegida es la que se usa para la miniatura.
 - **RF-15 Identidad visual e iconos**: todo el sitio usa iconos Uicons (regular rounded) con `aria-hidden` y siempre acompañados de texto o `aria-label`; si el CDN de iconos falla, la app sigue siendo usable; el pie de página incluye la atribución a Uicons; los temas claro y oscuro se mantienen intactos.
   - Los iconos se pintan con `iconHTML(name)` de `icons.js`; el nombre se valida con `normalizeIcon` y un nombre inválido cae en `fi-rr-box`.
   - La hoja de iconos se carga con versión fijada `4.0.0` desde el CDN; la de marcas se usa solo para `fi-brands-*` (por ejemplo, WhatsApp).
@@ -156,6 +189,23 @@
 - Dado que el índice compuesto de Firestore no existe, entonces la app carga todo y pagina en el navegador sin mostrar error (RF-19).
 - Dados los conteos de las tarjetas de catálogo, entonces salen de `getCountFromServer`; si la consulta falla, el conteo se oculta sin romper la portada (RF-19).
 - Dados productos antiguos sin `catalogId`, entonces el panel pestaña Catálogos muestra cuántos son y un botón «Asignarles <primer catálogo>» que, tras confirmar, actualiza solo `catalogId` por tandas de 400 y muestra un toast con el número (RF-19).
+- En pantallas de hasta 760 px, entonces el encabezado muestra solo la marca, el botón de búsqueda y el botón de menú; ambos botones tienen `aria-expanded` y `aria-controls` (RF-20).
+- Dado el botón de búsqueda cerrado, entonces el buscador con su selector de tipo y el botón «Filtros» están ocultos; al pulsarlo se muestran y el foco va al campo de búsqueda (RF-20).
+- Dado el menú abierto, entonces se cierra con Esc, con «Cerrar», al tocar fuera y al elegir un enlace; contiene Admin o Panel según la sesión, «Configuración» y las redes sociales (RF-20).
+- En pantallas de hasta 760 px, entonces los catálogos se desplazan horizontalmente con fichas, el grid usa 2 columnas, los filtros ocupan toda la pantalla y el botón de WhatsApp del detalle queda fijo abajo con `env(safe-area-inset-bottom)` (RF-20).
+- Desde 360 px de ancho no hay desplazamiento horizontal, los controles táctiles miden al menos 44 × 44 px y los campos de texto usan 16 px (RF-20).
+- En escritorio, entonces el encabezado, el buscador, los filtros y el diseño se ven como hoy (RF-20).
+- En pantallas de hasta 760 px, entonces las pestañas del panel son una barra inferior fija con icono, etiqueta, pestaña activa resaltada y `env(safe-area-inset-bottom)` (RF-21).
+- Dado el formulario de Crear en móvil, entonces el orden del DOM es Fotografías, Nombre, Catálogo, Precio al público, Precio de inversión, Existencias, Descripción y el botón «Guardar producto» queda visible en una barra de acción fija inferior (RF-21).
+- Dados los campos de precio, existencias y WhatsApp, entonces usan `inputmode="decimal"`, `inputmode="numeric"` y `type="tel"` respectivamente, con `enterkeyhint="next"` y `autocomplete="off"`; el campo de fotos conserva `accept="image/*"`, `multiple` y sin `capture` (RF-21).
+- Dada una fila del inventario en móvil, entonces muestra «Registrar venta» como acción principal y un menú «⋯» con Ver, Editar, Revertir venta y Borrar; el menú se cierra al elegir una opción y al tocar fuera (RF-21).
+- En móvil, entonces el resumen usa 2 columnas, las tarjetas de Sitio y sus selectores de color caben en una columna desde 360 px, el contenido no queda tapado por las barras fijas y ningún botón táctil mide menos de 44 px (RF-21).
+- Dada una foto elegida desde la cámara o la galería, entonces se comprime a JPEG con lado mayor de 900 px, probando calidades 0.72, 0.55 y 0.4 hasta quedar en 700 KB o menos, y si aún pesa demasiado se reduce el lado mayor a 720 px (RF-22).
+- Dada una foto original de más de 20 MB, entonces se rechaza con un mensaje claro y no se agrega al producto (RF-22).
+- Dada una imagen cuyo formato no se puede leer, entonces se muestra «Formato de imagen no compatible» y se continúa con las demás fotos (RF-22).
+- Mientras se procesan fotos, entonces aparece «Procesando fotos…» y «Guardar producto» está deshabilitado (RF-22).
+- Dada una foto que no se puede dejar bajo 700 KB, entonces se rechaza con un mensaje claro y no se guarda nada; cada error de foto se muestra en el campo de fotografías sin detener el resto (RF-22).
+- Dadas varias fotos en el formulario, entonces el admin puede pulsar «Hacer portada» para mover una al primer lugar y la miniatura se genera de esa primera foto; el máximo sigue siendo 4 (RF-22).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins.

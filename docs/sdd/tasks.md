@@ -80,6 +80,21 @@
 - [x] T81 `views.js` con `loadMoreHTML` y conteos desconocidos en `homeHTML` / `catalogPageHTML`; pruebas (RF-19)
 - [x] T82 `app.js` público: catálogo efectivo, modo paginado con `listProductsPage`/`mergePage`, modo filtrado con `nextShown`, caída por `failed-precondition` y conteos en segundo plano (RF-19)
 - [x] T83 Portada con el primer catálogo activo, enlace «Todos» equivalente al selector e invalidación de las cachés al guardar, borrar o vender (RF-19)
+- [x] T84 RF-20 «Móvil primero (sitio público)» en spec y plan (encabezado compacto, búsqueda plegable, drawer, catálogos/filtros/grid/detalle móviles y criterios de aceptación) (RF-20)
+- [x] T85 `index.html`: viewport con `viewport-fit=cover`, botones `#searchToggle` y `#menuBtn` con `aria-expanded`/`aria-controls`, `#searchPanel` y `dialog#drawer` con título, «Cerrar» y `#drawerBody` (RF-20)
+- [x] T86 `drawerHTML({ user, socials })` en `views.js` con Admin/Panel, botón Configuración y `socialsHTML`, con pruebas en `tests/views.test.js` (RF-20)
+- [x] T87 `app.js`: panel de búsqueda plegable en móvil con `matchMedia` solo para el estado inicial, foco y scroll al enviar, y drawer conectado (abrir/cerrar con Cerrar, Esc, clic fuera y enlaces) (RF-20)
+- [x] T88 `styles.css`: reglas móviles (≤760 px) de encabezado compacto, fichas de catálogo con scroll-snap, grid de 2 columnas, filtros a pantalla completa, detalle con barra fija de WhatsApp, campos a 16 px y controles de 44 × 44 px, con `100dvh`, temas y `prefers-reduced-motion` (RF-20)
+- [x] T89 Verificar `npm test` (incluido `tests/ids.test.js`) y que el escritorio no cambia (RF-20)
+- [x] T90 RF-21 «Panel móvil» en spec y plan (barra inferior de pestañas, orden y teclados del formulario, barra fija de Guardar, menú de inventario, resumen 2 columnas y Sitio sin desbordamiento) (RF-21)
+- [x] T91 `admin.js`: pestañas con iconos y comentarios de verificación, formulario reordenado con teclados/atributos y acción fija de Guardar dentro de `form#pf`, fila de inventario con «Registrar venta» y `<details class="row-menu">`, y cierre de menús al elegir opción o tocar fuera (RF-21)
+- [x] T92 `styles.css`: reglas móviles (≤760 px) de barra inferior de pestañas, barra fija de acción, padding para no tapar contenido, formulario en una columna, inventario en tarjetas, resumen 2 columnas y Sitio en una columna, conservando temas y `prefers-reduced-motion` (RF-21)
+- [x] T93 Pruebas de RF-21 en `tests/admin.test.js` (orden y atributos del formulario, pestañas con iconos, menú de inventario y reglas móviles) y `npm test` completo (RF-21)
+- [x] T94 RF-22 «Fotos desde el celular» en spec y plan (compresión JPEG 900 px con reintentos y límite 700 KB, rechazo de original >20 MB, formato incompatible, «Procesando fotos…», portada elegible y máximo 4) (RF-22)
+- [x] T95 `validation.js`: exportar `MAX_PHOTO_BYTES`, `MAX_ORIGINAL_BYTES` y `validatePhotos(photos)` con `dataUrlBytes`, y pruebas de fotos válidas, excedida y lista vacía en `tests/validation.test.js` (RF-22)
+- [x] T96 `images.js`: intentos puros de compresión (0.72, 0.55, 0.4 y reducción a 720 px) y `compressImage` con rechazo de original >20 MB, error reconocible de formato incompatible y límite 700 KB; pruebas en `tests/images.test.js` (RF-22)
+- [x] T97 `admin.js`: estado «Procesando fotos…» con Guardar deshabilitado, errores por foto en `[data-e="photos"]`, botón «Hacer portada» que reordena las fotos y `validatePhotos` antes de guardar; pruebas en `tests/admin.test.js` (RF-22)
+- [x] T98 Ejecutar `npm test` completo, incluido `tests/ids.test.js`, y revisar archivos cambiados sin hacer commit (RF-22)
 
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

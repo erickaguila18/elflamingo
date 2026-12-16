@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>El Flamingo · Catálogo</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -32,8 +32,18 @@
           <i class="fi fi-rr-settings" aria-hidden="true"></i>
         </button>
       </nav>
+      <div class="top-actions">
+        <button id="searchToggle" type="button" class="icon-btn" aria-label="Buscar" aria-expanded="false" aria-controls="searchPanel">
+          <!-- fi-rr-search -->
+          <i class="fi fi-rr-search" aria-hidden="true"></i>
+        </button>
+        <button id="menuBtn" type="button" class="icon-btn" aria-label="Menú" aria-expanded="false" aria-controls="drawer">
+          <!-- fi-rr-menu-burger -->
+          <i class="fi fi-rr-menu-burger" aria-hidden="true"></i>
+        </button>
+      </div>
     </div>
-    <div class="search-shell" id="searchShell">
+    <div class="search-shell" id="searchPanel">
       <div class="searchbox">
         <label class="sr-only" for="searchType">Tipo de producto</label>
         <select id="searchType" class="search-type">
@@ -66,6 +76,13 @@
       <label class="theme-opt"><input type="radio" name="theme" value="dark"> Oscuro</label>
     </fieldset>
     <div class="actions"><button type="button" class="btn" id="closeSettings">Cerrar</button></div>
+  </dialog>
+  <dialog id="drawer" aria-labelledby="drawerTitle">
+    <div class="drawer-head">
+      <h2 id="drawerTitle">Menú</h2>
+      <button type="button" class="btn ghost drawer-close" id="closeDrawer">Cerrar</button>
+    </div>
+    <div id="drawerBody"></div>
   </dialog>
   <footer id="siteFooter" class="site-footer">
     <p id="footerText">Desarrollado por Enkodo v1.0</p>

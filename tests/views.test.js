@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML, loadMoreHTML } from "../public/js/views.js";
+import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML, loadMoreHTML, drawerHTML } from "../public/js/views.js";
 import { summarize } from "../public/js/stats.js";
 import { formatPrice, escapeHtml } from "../public/js/format.js";
 import { APP } from "../public/js/config.js";
@@ -481,4 +481,44 @@ test("socialsHTML con lista vacía o no array devuelve cadena vacía", () => {
   assert.equal(socialsHTML(null), "");
   assert.equal(socialsHTML(undefined), "");
   assert.equal(socialsHTML("instagram.com/a"), "");
+});
+
+/* ---------- menú móvil (RF-20) ---------- */
+
+test("drawerHTML sin sesión enlaza a Admin y no muestra Panel", () => {
+  const html = drawerHTML({ user: null, socials: [] });
+  assert.ok(html.includes('href="#/admin"'), "enlace al panel");
+  assert.ok(html.includes("Admin"), "texto Admin");
+  assert.ok(!html.includes(">Panel<"), "sin Panel sin sesión");
+});
+
+test("drawerHTML con sesión muestra Panel enlazado a #/admin", () => {
+  const html = drawerHTML({ user: { uid: "u1" }, socials: [] });
+  assert.ok(html.includes('href="#/admin"'), "enlace al panel");
+  assert.ok(html.includes("Panel"), "texto Panel");
+  assert.ok(!html.includes(">Admin<"), "sin Admin con sesión");
+});
+
+test("drawerHTML incluye el botón que abre Configuración", () => {
+  const html = drawerHTML({ user: null, socials: [] });
+  assert.ok(html.includes('id="drawerSettings"'), "botón de configuración");
+  assert.ok(html.includes("Configuración"), "texto Configuración");
+  assert.ok(html.includes("<button"), "es un botón");
+});
+
+test("drawerHTML pinta las redes sociales con socialsHTML y descarta enlaces peligrosos", () => {
+  const html = drawerHTML({
+    user: null,
+    socials: ["https://www.instagram.com/mitienda", "javascript:alert(1)"],
+  });
+  assert.ok(html.includes('href="https://www.instagram.com/mitienda"'), "enlace válido");
+  assert.ok(html.includes('aria-label="Instagram"'), "aria-label de la red");
+  assert.ok(!html.includes("javascript:"), "sin enlaces peligrosos");
+});
+
+test("drawerHTML escapa los textos dinámicos", () => {
+  const html = drawerHTML({ user: "<script>alert(1)</script>", socials: [] });
+  assert.ok(!html.includes("<script>"), "sin script inyectado");
+  // El estado de sesión solo decide entre Admin y Panel; nunca pinta el objeto user.
+  assert.ok(html.includes("Panel"), "con usuario truthy muestra Panel");
 });
