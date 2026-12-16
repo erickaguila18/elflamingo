@@ -204,6 +204,18 @@ export function socialsHTML(socials) {
   }).join("");
 }
 
+/* Menú móvil (RF-20): Admin/Panel según sesión, Configuración y redes sociales.
+ * El botón #drawerSettings lo conecta app.js con el diálogo #settings existente. */
+export function drawerHTML({ user = null, socials = [] } = {}) {
+  const session = Boolean(user);
+  const links = socialsHTML(socials);
+  return `<nav class="drawer-nav" aria-label="Menú del sitio">
+    <a class="drawer-link" href="#/admin">${iconHTML("fi-rr-user")}${h(session ? "Panel" : "Admin")}</a>
+    <button type="button" class="drawer-link" id="drawerSettings">${iconHTML("fi-rr-settings")}${h("Configuración")}</button>
+  </nav>
+  ${links ? `<div class="drawer-socials">${links}</div>` : ""}`;
+}
+
 /* Resumen del panel admin (RF-10): `s` es el resultado de summarize().
 - Cuatro tarjetas: Productos · Inversión total · Valor de venta · Ganancia estimada.
 - Productos: «N productos» y debajo «M piezas en existencia · K vendidas».

@@ -80,6 +80,12 @@
 - [x] T81 `views.js` con `loadMoreHTML` y conteos desconocidos en `homeHTML` / `catalogPageHTML`; pruebas (RF-19)
 - [x] T82 `app.js` público: catálogo efectivo, modo paginado con `listProductsPage`/`mergePage`, modo filtrado con `nextShown`, caída por `failed-precondition` y conteos en segundo plano (RF-19)
 - [x] T83 Portada con el primer catálogo activo, enlace «Todos» equivalente al selector e invalidación de las cachés al guardar, borrar o vender (RF-19)
+- [x] T84 RF-20 «Móvil primero (sitio público)» en spec y plan (encabezado compacto, búsqueda plegable, drawer, catálogos/filtros/grid/detalle móviles y criterios de aceptación) (RF-20)
+- [x] T85 `index.html`: viewport con `viewport-fit=cover`, botones `#searchToggle` y `#menuBtn` con `aria-expanded`/`aria-controls`, `#searchPanel` y `dialog#drawer` con título, «Cerrar» y `#drawerBody` (RF-20)
+- [x] T86 `drawerHTML({ user, socials })` en `views.js` con Admin/Panel, botón Configuración y `socialsHTML`, con pruebas en `tests/views.test.js` (RF-20)
+- [x] T87 `app.js`: panel de búsqueda plegable en móvil con `matchMedia` solo para el estado inicial, foco y scroll al enviar, y drawer conectado (abrir/cerrar con Cerrar, Esc, clic fuera y enlaces) (RF-20)
+- [x] T88 `styles.css`: reglas móviles (≤760 px) de encabezado compacto, fichas de catálogo con scroll-snap, grid de 2 columnas, filtros a pantalla completa, detalle con barra fija de WhatsApp, campos a 16 px y controles de 44 × 44 px, con `100dvh`, temas y `prefers-reduced-motion` (RF-20)
+- [x] T89 Verificar `npm test` (incluido `tests/ids.test.js`) y que el escritorio no cambia (RF-20)
 
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

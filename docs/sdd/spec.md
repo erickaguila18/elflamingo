@@ -84,6 +84,18 @@
   - Si el índice de Firestore no existe todavía, la app carga todo y pagina en el navegador sin mostrar error.
   - Los conteos de las tarjetas de catálogo salen de consultas de conteo y, si fallan, se ocultan.
   - El panel ofrece asignar el primer catálogo a los productos antiguos que no tienen `catalogId`.
+- **RF-20 Móvil primero (sitio público)**: en pantallas de hasta 760 px el sitio público se adapta sin cambiar el diseño de escritorio.
+  - El encabezado es compacto: marca, botón de búsqueda (`#searchToggle`) y botón de menú hamburguesa (`#menuBtn`). El buscador con su selector de tipo y el botón «Filtros» permanecen ocultos hasta pulsar el botón de búsqueda.
+  - El menú (`#drawer`) contiene el enlace Admin o Panel según haya sesión, un botón «Configuración» que abre el diálogo de configuración existente y las redes sociales del sitio.
+  - Los catálogos se muestran como fichas con desplazamiento horizontal y `scroll-snap`; el grid de productos usa 2 columnas; el panel de filtros se abre a pantalla completa.
+  - El detalle del producto muestra el botón de WhatsApp fijo en la parte inferior, con espacio suficiente en el contenido y `env(safe-area-inset-bottom)`.
+  - No hay desplazamiento horizontal desde 360 px de ancho. Los botones y enlaces táctiles miden al menos 44 × 44 px y los campos de texto usan 16 px.
+  - En escritorio todo se ve como hoy: el buscador y los botones de navegación permanecen visibles y el diseño no cambia.
+  - Criterios de aceptación:
+    - El botón de menú y el de búsqueda tienen `aria-expanded` y `aria-controls` coherentes con su panel (`drawer` y `searchPanel`).
+    - El menú se cierra con Esc, con el botón «Cerrar», al tocar fuera y al elegir un enlace.
+    - Al abrir la búsqueda el foco va al campo de texto.
+    - En escritorio todo se ve como hoy.
 - **RF-15 Identidad visual e iconos**: todo el sitio usa iconos Uicons (regular rounded) con `aria-hidden` y siempre acompañados de texto o `aria-label`; si el CDN de iconos falla, la app sigue siendo usable; el pie de página incluye la atribución a Uicons; los temas claro y oscuro se mantienen intactos.
   - Los iconos se pintan con `iconHTML(name)` de `icons.js`; el nombre se valida con `normalizeIcon` y un nombre inválido cae en `fi-rr-box`.
   - La hoja de iconos se carga con versión fijada `4.0.0` desde el CDN; la de marcas se usa solo para `fi-brands-*` (por ejemplo, WhatsApp).
@@ -156,6 +168,12 @@
 - Dado que el índice compuesto de Firestore no existe, entonces la app carga todo y pagina en el navegador sin mostrar error (RF-19).
 - Dados los conteos de las tarjetas de catálogo, entonces salen de `getCountFromServer`; si la consulta falla, el conteo se oculta sin romper la portada (RF-19).
 - Dados productos antiguos sin `catalogId`, entonces el panel pestaña Catálogos muestra cuántos son y un botón «Asignarles <primer catálogo>» que, tras confirmar, actualiza solo `catalogId` por tandas de 400 y muestra un toast con el número (RF-19).
+- En pantallas de hasta 760 px, entonces el encabezado muestra solo la marca, el botón de búsqueda y el botón de menú; ambos botones tienen `aria-expanded` y `aria-controls` (RF-20).
+- Dado el botón de búsqueda cerrado, entonces el buscador con su selector de tipo y el botón «Filtros» están ocultos; al pulsarlo se muestran y el foco va al campo de búsqueda (RF-20).
+- Dado el menú abierto, entonces se cierra con Esc, con «Cerrar», al tocar fuera y al elegir un enlace; contiene Admin o Panel según la sesión, «Configuración» y las redes sociales (RF-20).
+- En pantallas de hasta 760 px, entonces los catálogos se desplazan horizontalmente con fichas, el grid usa 2 columnas, los filtros ocupan toda la pantalla y el botón de WhatsApp del detalle queda fijo abajo con `env(safe-area-inset-bottom)` (RF-20).
+- Desde 360 px de ancho no hay desplazamiento horizontal, los controles táctiles miden al menos 44 × 44 px y los campos de texto usan 16 px (RF-20).
+- En escritorio, entonces el encabezado, el buscador, los filtros y el diseño se ven como hoy (RF-20).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins.

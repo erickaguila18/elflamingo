@@ -1,7 +1,7 @@
 import { auth, authM } from "./firebase.js";
 import * as store from "./store.js";
 import { parseRoute } from "./router.js";
-import { detailHTML, catalogNavHTML, homeHTML, catalogPageHTML, socialsHTML } from "./views.js";
+import { detailHTML, catalogNavHTML, homeHTML, catalogPageHTML, socialsHTML, drawerHTML } from "./views.js";
 import { escapeHtml as h } from "./format.js";
 import { APP } from "./config.js";
 import { describeError } from "./errors.js";
@@ -28,6 +28,91 @@ let countsCache = new Map(); // catalogId → número o null (desconocido)
 let countsRequested = new Set();
 let filteredShown = PAGE_SIZE;
 let filteredKey = null;
+// RF-20: solo decide el estado inicial del buscador plegable; el resto lo resuelve CSS.
+const narrowScreen = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 760px)") : null;
+
+/* RF-20: helpers del encabezado móvil. */
+function searchToggleVisible() {
+  const toggle = document.getElementById("searchToggle");
+  return Boolean(toggle && toggle.offsetParent !== null);
+}
+
+function collapseSearchPanel() {
+  const panel = document.getElementById("searchPanel");
+  const toggle = document.getElementById("searchToggle");
+  if (!panel || !toggle || !searchToggleVisible()) return;
+  panel.classList.add("search-collapsed");
+  toggle.setAttribute("aria-expanded", "false");
+}
+
+function scrollToResults() {
+  const target = $app.querySelector(".grid") ?? $app.querySelector(".msg");
+  if (target) target.scrollIntoView({ block: "start" });
+}
+
+function openDrawer() {
+  const drawer = document.getElementById("drawer");
+  const body = document.getElementById("drawerBody");
+  if (!drawer || !body) return;
+  body.innerHTML = drawerHTML({ user, socials: currentSite.socials });
+  document.getElementById("menuBtn")?.setAttribute("aria-expanded", "true");
+  if (!drawer.open) drawer.showModal();
+}
+
+function closeDrawer() {
+  const drawer = document.getElementById("drawer");
+  document.getElementById("menuBtn")?.setAttribute("aria-expanded", "false");
+  if (drawer?.open) drawer.close();
+}
+
+function initHeader() {
+  const panel = document.getElementById("searchPanel");
+  const toggle = document.getElementById("searchToggle");
+  if (panel && toggle) {
+    const collapsed = Boolean(narrowScreen?.matches);
+    panel.classList.toggle("search-collapsed", collapsed);
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    toggle.addEventListener("click", () => {
+      const isCollapsed = panel.classList.toggle("search-collapsed");
+      toggle.setAttribute("aria-expanded", String(!isCollapsed));
+      if (!isCollapsed) document.getElementById("search")?.focus();
+    });
+  }
+
+  const menuBtn = document.getElementById("menuBtn");
+  const drawer = document.getElementById("drawer");
+  if (menuBtn && drawer) {
+    menuBtn.addEventListener("click", openDrawer);
+    document.getElementById("closeDrawer")?.addEventListener("click", closeDrawer);
+    drawer.addEventListener("click", (e) => {
+      // Clic fuera del contenido (backdrop) o en el botón Cerrar.
+      if (e.target === drawer) closeDrawer();
+      if (e.target.closest("#drawerSettings")) {
+        closeDrawer();
+        document.getElementById("settings")?.showModal();
+        return;
+      }
+      // Al elegir un enlace se cierra el menú.
+      if (e.target.closest("a[href]")) closeDrawer();
+    });
+    drawer.addEventListener("cancel", () => menuBtn.setAttribute("aria-expanded", "false"));
+    drawer.addEventListener("close", () => menuBtn.setAttribute("aria-expanded", "false"));
+  }
+
+  // El buscador del encabezado aplica el texto y, en móvil, se pliega al enviar.
+  const headerSearch = document.getElementById("search");
+  if (headerSearch) {
+    headerSearch.addEventListener("keydown", async (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      filters = { ...filters, q: headerSearch.value };
+      const mobile = searchToggleVisible();
+      collapseSearchPanel();
+      await render();
+      if (mobile) scrollToResults();
+    });
+  }
+}
 
 /* RF-18: aplica nombre, título, pie, redes y variables de color del sitio. */
 export function applySite(site) {
@@ -240,10 +325,14 @@ function bindFilters({ catalogs, route }) {
   const qInput = document.getElementById("filterQ");
   const catalogSelect = document.getElementById("filterCatalog");
 
-  bar.addEventListener("submit", (e) => {
+  bar.addEventListener("submit", async (e) => {
     e.preventDefault();
     filters = { ...filters, q: qInput.value };
-    render();
+    // RF-20: en móvil se cierra el buscador y se lleva la vista a los resultados.
+    const mobile = searchToggleVisible();
+    collapseSearchPanel();
+    await render();
+    if (mobile) scrollToResults();
   });
 
   catalogSelect.addEventListener("change", () => {
@@ -347,6 +436,7 @@ async function showDetail(id) {
 /* ---------- Arranque ---------- */
 window.addEventListener("hashchange", render);
 initSettings();
+initHeader();
 initSite();
 authM.onAuthStateChanged(auth, (u) => {
   const was = !!user; user = u;

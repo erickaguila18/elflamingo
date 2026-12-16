@@ -108,6 +108,16 @@ img{max-width:100%}
 }
 .settings-btn:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.55)}
 .settings-btn .fi{font-size:1.15rem}
+/* RF-20: botones de búsqueda y menú, solo visibles en móvil. */
+.top-actions{display:none;align-items:center;gap:.55rem;margin-left:auto}
+.icon-btn{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:2.75rem;height:2.75rem;padding:0;cursor:pointer;
+  border:1px solid rgba(255,255,255,.28);border-radius:12px;
+  background:rgba(255,255,255,.08);color:var(--on-navy, #fff);
+}
+.icon-btn:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.55)}
+.icon-btn .fi{font-size:1.2rem}
 
 /* ---------- Buscador grande ---------- */
 .search-shell{display:flex;align-items:stretch;gap:.7rem;max-width:72rem;margin:.9rem auto 0}
@@ -413,6 +423,40 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);outline-of
 .social-row .btn{flex:none;padding:.4rem .7rem;font-size:.82rem}
 .site-settings-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin:1rem 0 0}
 
+/* ---------- Menú móvil (RF-20) ---------- */
+#drawer{
+  position:fixed;inset:0 auto 0 0;margin:0;
+  height:100vh;height:100dvh;max-height:100dvh;
+  width:min(20rem,86vw);max-width:86vw;
+  padding:1.2rem 1.1rem calc(1.2rem + env(safe-area-inset-bottom));
+  background:var(--bg);color:var(--ink);border:0;border-right:1px solid var(--line);
+  border-radius:0 20px 20px 0;box-shadow:var(--shadow-lg);
+}
+#drawer::backdrop{background:rgba(0,0,0,.5)}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:.8rem;margin:0 0 1rem}
+.drawer-head h2{margin:0;font-size:1.3rem;font-weight:800}
+.drawer-close{flex:none}
+.drawer-nav{display:flex;flex-direction:column;gap:.35rem}
+.drawer-link{
+  display:flex;align-items:center;gap:.6rem;min-height:44px;
+  padding:.6rem .75rem;border:0;border-radius:12px;
+  background:transparent;color:var(--ink);font:inherit;font-weight:600;
+  text-decoration:none;text-align:left;cursor:pointer;
+}
+.drawer-link:hover,.drawer-link:focus-visible{background:var(--surface);color:var(--blue)}
+.drawer-link .fi{font-size:1.2rem}
+.drawer-socials{
+  display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1.2rem;padding-top:1.2rem;
+  border-top:1px solid var(--line);
+}
+.drawer-socials a{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:44px;min-height:44px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);color:var(--ink);text-decoration:none;
+}
+.drawer-socials a:hover,.drawer-socials a:focus-visible{border-color:var(--blue);color:var(--blue)}
+.drawer-socials .fi{font-size:1.15rem}
+
 /* ---------- Configuración (tema) ---------- */
 #settings{
   background:var(--bg);color:var(--ink);border:1px solid var(--line);
@@ -452,16 +496,49 @@ fieldset.theme-group legend{font-weight:600;padding:0 .4rem}
 .site-footer[hidden]{display:none!important}
 
 @media(max-width:760px){
-  .top{padding:.8rem 1rem 1rem}
-  .topbar{gap:.8rem;flex-wrap:wrap}
-  .topnav{gap:.8rem}
-  .search-shell{flex-wrap:wrap}
+  /* RF-20: encabezado compacto con marca, búsqueda y menú. */
+  .top{padding:calc(.65rem + env(safe-area-inset-top)) 1rem .7rem}
+  .topbar{gap:.6rem;flex-wrap:nowrap;align-items:center}
+  .brand{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topnav{display:none}
+  .top-actions{display:flex}
+  .search-shell{flex-wrap:wrap;margin-top:.65rem}
+  .search-shell.search-collapsed{display:none}
   .searchbox{flex-basis:100%}
   .filters-btn{width:100%;justify-content:center;padding:.75rem 1rem}
   .filters-bar{align-items:stretch}
   .filters-bar .btn{flex:1}
   .filter-field,.filter-field.filter-grow{min-width:100%}
-  .detail{grid-template-columns:1fr;gap:1.5rem}
+
+  /* Fichas de catálogo con desplazamiento horizontal y scroll-snap. */
+  .catalog-grid{
+    display:flex;gap:.9rem;overflow-x:auto;scroll-snap-type:x mandatory;
+    padding-bottom:.45rem;-webkit-overflow-scrolling:touch;
+  }
+  .catalog-card{flex:0 0 78%;max-width:17rem;scroll-snap-align:start;min-height:9.5rem}
+
+  /* Grid de productos en 2 columnas. */
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem .7rem}
+
+  /* Detalle en una columna con barra inferior fija de WhatsApp. */
+  .detail{grid-template-columns:1fr;gap:1.5rem;padding-bottom:calc(5.5rem + env(safe-area-inset-bottom))}
+  .detail .btn.wa{
+    position:fixed;left:0;right:0;bottom:0;z-index:10;
+    min-height:3.25rem;border-radius:0;
+    padding:.9rem 1rem calc(.9rem + env(safe-area-inset-bottom));
+    box-shadow:0 -6px 18px rgba(16,22,42,.18);
+  }
+
+  /* Formularios legibles en iOS: los campos usan 16 px. */
+  input:not([type=file]):not([type=radio]),select,textarea,
+  #search,.search-type,.filters-bar select,.filters-bar input{font-size:16px}
+
+  /* Blancos táctiles de al menos 44 × 44 px. */
+  .btn,.icon-btn,.filters-btn,.settings-btn,.catalog-link,.top-link,
+  .drawer-link,.drawer-socials a,.footer-socials a,.admin-tab,.thumbs button,.adm{
+    min-height:44px;min-width:44px;
+  }
+
   .row{grid-template-columns:1fr}
   .admin-tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
   .inventory-filters .filter-field{min-width:100%}
@@ -469,7 +546,21 @@ fieldset.theme-group legend{font-weight:600;padding:0 .4rem}
   .color-grid{grid-template-columns:1fr}
   .site-settings-card input[type=text]{max-width:none}
   .social-add-row .btn{flex:1}
-  #settings,#filters{max-width:calc(100vw - 1.5rem);padding:1.1rem}
+
+  /* Panel de filtros a pantalla completa. */
+  #filters{
+    position:fixed;inset:0;margin:0;
+    width:100%;max-width:none;height:100vh;height:100dvh;max-height:100dvh;
+    border-radius:0;padding:1.2rem;overflow-y:auto;
+  }
+  #filters .actions{
+    position:sticky;bottom:0;margin-top:1.2rem;padding-top:.8rem;
+    background:var(--bg);
+  }
+  #filters .actions .btn{flex:1;min-height:44px}
+
+  #settings{max-width:calc(100vw - 1.5rem);padding:1.1rem}
+  body{overflow-x:hidden}
 }
 
 /* Movimiento reducido: sin transiciones ni elevación. */
