@@ -9,7 +9,8 @@ import { initSettings } from "./settings-ui.js";
 import { resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOGS, resolveCatalogs, catalogOf } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
-import { DEFAULT_FILTERS, parseFilterNumber } from "./filters.js";
+import { DEFAULT_FILTERS, parseFilterNumber, filterProducts } from "./filters.js";
+import { effectiveCatalogId, needsFullLoad, mergePage, nextShown, PAGE_SIZE } from "./paging.js";
 import { showAdmin } from "./admin.js";
 import { DEFAULT_SITE, normalizeSite, readableTextColor, loadSiteCache, saveSiteCache } from "./site-settings.js";
 
@@ -19,6 +20,14 @@ let user = null, cache = null;
 let filters = { ...DEFAULT_FILTERS };
 let catalogsCache = null;
 let currentSite = DEFAULT_SITE;
+// RF-19: estado de la carga por tandas y de los conteos de las tarjetas.
+let pagingCache = new Map(); // clave de catálogo → {items, cursor, done}
+let pagingLoading = new Set();
+let forceFullLoad = false; // índice inexistente: paginar en el navegador
+let countsCache = new Map(); // catalogId → número o null (desconocido)
+let countsRequested = new Set();
+let filteredShown = PAGE_SIZE;
+let filteredKey = null;
 
 /* RF-18: aplica nombre, título, pie, redes y variables de color del sitio. */
 export function applySite(site) {
@@ -69,26 +78,140 @@ async function loadCatalogs() {
   return catalogsCache;
 }
 
+/* RF-19: clave de caché por catálogo ("" = Todos). */
+const pageKey = (catalogId) => catalogId || "__all__";
+const filteredKeyFor = (f) => JSON.stringify([f.catalogId, f.q, f.minPrice, f.maxPrice, f.sort, f.hideSold]);
+
+/* Al guardar, borrar o vender desde el panel se invalidan todas las cachés. */
+function resetPublicCaches() {
+  cache = null;
+  pagingCache.clear();
+  pagingLoading.clear();
+  countsCache.clear();
+  countsRequested.clear();
+  forceFullLoad = false;
+  filteredShown = PAGE_SIZE;
+  filteredKey = null;
+}
+
+/* RF-19: conteos de las tarjetas, en segundo plano y sin bloquear la vista. */
+function countsSnapshot(catalogs) {
+  const out = {};
+  for (const c of catalogs) out[c.id] = countsCache.has(c.id) ? countsCache.get(c.id) : null;
+  return out;
+}
+
+function paintCounts() {
+  $app.querySelectorAll("[data-catalog-count]").forEach((el) => {
+    const id = el.dataset.catalogCount;
+    if (!countsCache.has(id)) return;
+    const n = countsCache.get(id);
+    if (typeof n === "number" && Number.isFinite(n)) {
+      el.textContent = `${n} productos`;
+      el.hidden = false;
+    } else {
+      el.textContent = "";
+      el.hidden = true;
+    }
+  });
+}
+
+function loadCounts(catalogs) {
+  for (const c of catalogs) {
+    if (countsRequested.has(c.id)) continue;
+    countsRequested.add(c.id);
+    (async () => {
+      try {
+        countsCache.set(c.id, await store.countByCatalog(c.id));
+      } catch {
+        countsCache.set(c.id, null); // si falla, se oculta el número
+      }
+      paintCounts();
+    })();
+  }
+}
+
+/* RF-19: primera página de un catálogo; si ya está en memoria no se repite. */
+async function fetchFirstPage(catalogId) {
+  const key = pageKey(catalogId);
+  if (pagingCache.has(key)) return pagingCache.get(key);
+  const result = await store.listProductsPage({ catalogId, pageSize: PAGE_SIZE });
+  const state = mergePage({ items: [], cursor: null, done: false }, result);
+  pagingCache.set(key, state);
+  return state;
+}
+
+/* RF-19: sin índice compuesto se avisa y se pagina en el navegador. */
+function fallbackFromIndex(e) {
+  if (e?.code !== "failed-precondition") return false;
+  console.warn(e?.message ?? "Firestore no pudo paginar; se pagina en el navegador.");
+  forceFullLoad = true;
+  pagingCache.clear();
+  return true;
+}
+
+/* RF-19: modo filtrado, todo cargado una vez y de 12 en 12. */
+function applyFiltered(all, viewFilters) {
+  const key = filteredKeyFor(viewFilters);
+  if (key !== filteredKey) {
+    filteredKey = key;
+    filteredShown = PAGE_SIZE;
+  }
+  const filtered = filterProducts(all, viewFilters);
+  return {
+    items: filtered.slice(0, filteredShown),
+    total: filtered.length,
+    paging: { loading: false, done: filteredShown >= filtered.length, hasItems: filtered.length > 0 },
+  };
+}
+
 async function render() {
   const r = parseRoute(location.hash);
   // RF-18: el pie público no se muestra en el panel admin.
   if ($footer) $footer.hidden = r.name === "admin";
   $app.innerHTML = '<p class="msg">Cargando…</p>';
   try {
-    if (r.name === "list") {
-      filters = { ...filters, catalogId: "" };
-      const [list, catalogs] = await Promise.all([products(), loadCatalogs()]);
-      $app.innerHTML = catalogNavHTML(catalogs, null) + homeHTML(catalogs, list, { filters });
+    if (r.name === "list" || r.name === "catalog") {
+      if (r.name === "catalog") filters = { ...filters, catalogId: r.id };
+      const catalogs = await loadCatalogs();
+      if (r.name === "list") loadCounts(catalogs);
+      const effective = effectiveCatalogId(filters, catalogs);
+      const viewFilters = { ...filters, catalogId: effective };
+      let items = [], paging = null, total = null;
+      let full = forceFullLoad || needsFullLoad(filters);
+
+      if (full) {
+        ({ items, paging, total } = applyFiltered(await products(), viewFilters));
+      } else {
+        let state = null;
+        try {
+          state = await fetchFirstPage(effective);
+        } catch (e) {
+          if (!fallbackFromIndex(e)) throw e;
+        }
+        if (state) {
+          items = filterProducts(state.items, viewFilters);
+          paging = { loading: pagingLoading.has(pageKey(effective)), done: state.done, hasItems: state.items.length > 0 };
+          total = state.done ? state.items.length : null;
+        } else {
+          full = true;
+          ({ items, paging, total } = applyFiltered(await products(), viewFilters));
+        }
+      }
+
+      if (r.name === "list") {
+        $app.innerHTML = catalogNavHTML(catalogs, effective)
+          + homeHTML(catalogs, items, { filters: viewFilters, counts: countsSnapshot(catalogs), paging });
+        paintCounts();
+      } else {
+        const catalog = catalogs.find((c) => c.id === r.id);
+        $app.innerHTML = catalogNavHTML(catalogs, catalog ? catalog.id : null) + (catalog
+          ? catalogPageHTML(catalog, items, { filters: viewFilters, catalogs, count: total, paging })
+          : '<p class="msg">Catálogo no encontrado. <a href="#/">Ir al catálogo</a></p>');
+        if (!catalog) return;
+      }
       bindFilters({ catalogs, route: r.name });
-    } else if (r.name === "catalog") {
-      filters = { ...filters, catalogId: r.id };
-      const [list, catalogs] = await Promise.all([products(), loadCatalogs()]);
-      const catalog = catalogs.find((c) => c.id === r.id);
-      const items = catalog ? list.filter((p) => catalogOf(p) === catalog.id) : [];
-      $app.innerHTML = catalogNavHTML(catalogs, r.id) + (catalog
-        ? catalogPageHTML(catalog, items, { filters, catalogs })
-        : '<p class="msg">Catálogo no encontrado. <a href="#/">Ir al catálogo</a></p>');
-      if (catalog) bindFilters({ catalogs, route: r.name });
+      bindPaging({ effective, full, viewFilters });
     } else if (r.name === "detail") await showDetail(r.id);
     else if (r.name === "admin") await showAdmin({
       user,
@@ -96,7 +219,7 @@ async function render() {
       toast,
       products,
       loadCatalogs,
-      resetProductsCache: () => { cache = null; },
+      resetProductsCache: resetPublicCaches,
       resetCatalogsCache: () => { catalogsCache = null; },
       applySite,
     });
@@ -157,6 +280,50 @@ function bindFilters({ catalogs, route }) {
     dialog.close();
     if (route === "catalog") location.hash = "#/";
     else render();
+  });
+
+  // RF-19: el enlace «Todos» equivale a elegir Todos en el selector.
+  document.querySelector(".catalog-nav")?.addEventListener("click", (e) => {
+    const link = e.target.closest("[data-catalog-id]");
+    if (!link) return;
+    filters = { ...filters, catalogId: link.dataset.catalogId ?? "" };
+    if (location.hash === link.getAttribute("href")) render();
+  });
+}
+
+/* RF-19: «Ver más productos» en modo paginado (Firestore) o filtrado (memoria). */
+function bindPaging({ effective, full, viewFilters }) {
+  const button = document.getElementById("loadMore");
+  if (!button) return;
+
+  button.addEventListener("click", async () => {
+    if (full) {
+      const all = await products();
+      const filtered = filterProducts(all, viewFilters);
+      filteredShown = nextShown(filteredShown, filtered.length);
+      render();
+      return;
+    }
+
+    const key = pageKey(effective);
+    const state = pagingCache.get(key);
+    if (!state || state.done || !state.cursor || pagingLoading.has(key)) return;
+    pagingLoading.add(key);
+    button.disabled = true;
+    const box = button.closest(".load-more");
+    if (box) box.innerHTML = '<p class="msg">Cargando…</p>';
+    try {
+      const result = await store.listProductsPage({ catalogId: effective, pageSize: PAGE_SIZE, after: state.cursor });
+      pagingCache.set(key, mergePage(state, result));
+    } catch (e) {
+      if (!fallbackFromIndex(e)) {
+        console.error(e);
+        toast(describeError(e));
+      }
+    } finally {
+      pagingLoading.delete(key);
+      render();
+    }
   });
 }
 

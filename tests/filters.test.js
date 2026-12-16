@@ -21,7 +21,7 @@ const withFilters = (overrides = {}) => ({ ...DEFAULT_FILTERS, ...overrides });
 test("DEFAULT_FILTERS tiene los valores esperados", () => {
   assert.deepEqual(DEFAULT_FILTERS, {
     q: "",
-    catalogId: "",
+    catalogId: null,
     minPrice: null,
     maxPrice: null,
     sort: "recent",
@@ -71,6 +71,10 @@ test("con filtro de precio se excluyen los productos sin precio numérico", () =
 
 test("catálogo vacío significa todos", () => {
   assert.deepEqual(ids(filterProducts(PRODUCTS, withFilters())), ids(PRODUCTS));
+});
+
+test("catalogId null significa todos (sin elegir)", () => {
+  assert.deepEqual(ids(filterProducts(PRODUCTS, withFilters({ catalogId: null }))), ids(PRODUCTS));
 });
 
 test("filtra por catálogo y los productos sin catalogId cuentan como juguetes", () => {
@@ -136,6 +140,10 @@ test("activeFilterCount cuenta catálogo, precios, orden y hideSold", () => {
 
 test("activeFilterCount con sort recent no suma", () => {
   assert.equal(activeFilterCount(withFilters({ sort: "recent" })), 0);
+});
+
+test("activeFilterCount no cuenta catalogId null (sin elegir)", () => {
+  assert.equal(activeFilterCount(withFilters({ catalogId: null })), 0);
 });
 
 /* ---------- parseFilterNumber ---------- */

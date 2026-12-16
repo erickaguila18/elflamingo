@@ -3,7 +3,7 @@ import { catalogOf } from "./catalogs.js";
 
 export const DEFAULT_FILTERS = {
   q: "",
-  catalogId: "",
+  catalogId: null,
   minPrice: null,
   maxPrice: null,
   sort: "recent",
@@ -59,6 +59,7 @@ export function filterProducts(products, filters = DEFAULT_FILTERS) {
   const list = Array.isArray(products) ? products : [];
   const f = { ...DEFAULT_FILTERS, ...(filters ?? {}) };
   const text = normalizeText(f.q).trim();
+  const catalogId = f.catalogId ?? ""; // null = sin elegir = Todos (RF-19)
   const hasMin = hasNumber(f.minPrice);
   const hasMax = hasNumber(f.maxPrice);
 
@@ -68,7 +69,7 @@ export function filterProducts(products, filters = DEFAULT_FILTERS) {
       if (!haystack.includes(text)) return false;
     }
 
-    if (f.catalogId && catalogOf(product) !== f.catalogId) return false;
+    if (catalogId && catalogOf(product) !== catalogId) return false;
 
     if (hasMin || hasMax) {
       const price = priceValue(product);
@@ -85,7 +86,7 @@ export function filterProducts(products, filters = DEFAULT_FILTERS) {
 }
 
 /* Cuenta catálogo, precios, orden distinto de «recent» y ocultar vendidos.
- * El texto de búsqueda no cuenta. */
+ * El texto de búsqueda no cuenta; `catalogId: null` (sin elegir) tampoco. */
 export function activeFilterCount(filters = DEFAULT_FILTERS) {
   const f = { ...DEFAULT_FILTERS, ...(filters ?? {}) };
   let count = 0;

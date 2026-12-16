@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 const TS = "__SERVER_TIMESTAMP__"; // centinela de serverTimestamp()
 
 let calls = [];
+let queries = [];
 let docs = {};
 
 const refPath = (s) => (typeof s === "string" ? s : s.path);
@@ -18,6 +19,34 @@ const doc = (...args) => {
 const snapshot = (ref) => {
   const exists = Object.prototype.hasOwnProperty.call(docs, ref.path);
   return { exists: () => exists, data: () => docs[ref.path] };
+};
+
+// Consulta simulada: guarda las restricciones para poder inspeccionarlas.
+const where = (...args) => ({ type: "where", args });
+const orderBy = (...args) => ({ type: "orderBy", args });
+const startAfter = (cursor) => ({ type: "startAfter", cursor });
+const limit = (n) => ({ type: "limit", n });
+const query = (ref, ...constraints) => {
+  const q = { path: ref.path, constraints };
+  queries.push(q);
+  return q;
+};
+
+const readDocs = (ref) => {
+  let list = Object.entries(docs)
+    .filter(([path]) => path.startsWith(`${ref.path}/`) && path.split("/").length === ref.path.split("/").length + 1)
+    .map(([path, data]) => ({ id: path.split("/").pop(), data: () => data }));
+  const constraints = ref.constraints ?? [];
+  const filter = constraints.find((c) => c.type === "where");
+  if (filter) list = list.filter((d) => d.data()[filter.args[0]] === filter.args[2]);
+  const after = constraints.find((c) => c.type === "startAfter");
+  if (after?.cursor) {
+    const idx = list.findIndex((d) => d.id === after.cursor.id);
+    if (idx >= 0) list = list.slice(idx + 1);
+  }
+  const page = constraints.find((c) => c.type === "limit");
+  if (page) list = list.slice(0, page.n);
+  return list;
 };
 
 const fakeBatch = () => ({
@@ -36,17 +65,19 @@ const firestoreStub = {
   collection,
   doc,
   getDocs: async (ref) => {
-    const list = Object.entries(docs)
-      .filter(([path]) => path.startsWith(`${ref.path}/`) && path.split("/").length === ref.path.split("/").length + 1)
-      .map(([path, data]) => ({ id: path.split("/").pop(), data: () => data }));
+    const list = readDocs(ref);
     return { docs: list, forEach: (fn) => list.forEach(fn) };
   },
   getDoc: async (ref) => snapshot(ref),
+  getCountFromServer: async (ref) => ({ data: () => ({ count: readDocs(ref).length }) }),
   setDoc: async () => {},
   writeBatch: () => fakeBatch(),
   runTransaction: async (_db, fn) => fn(fakeTx),
-  query: (x) => x,
-  orderBy: (...a) => a,
+  query,
+  where,
+  orderBy,
+  startAfter,
+  limit,
   serverTimestamp: () => TS,
   deleteField: () => "__DELETE_FIELD__",
 };
@@ -61,7 +92,7 @@ await mock.module(new URL("../public/js/firebase.js", import.meta.url).href, {
 
 const store = await import("../public/js/store.js");
 
-const reset = (initial = {}) => { calls = []; docs = { ...initial }; };
+const reset = (initial = {}) => { calls = []; queries = []; docs = { ...initial }; };
 const writes = () => calls.filter((c) => c[0] === "tx.set");
 const PRODUCT_KEYS = ["availability", "updatedAt"];
 
@@ -197,4 +228,110 @@ test("listPrivate: devuelve {id: {cost, stock, sold}} y listCosts sigue siendo a
   };
   assert.deepEqual(await store.listPrivate(), expected);
   assert.deepEqual(await store.listCosts(), expected);
+});
+
+/* ---------- RF-19: carga por tandas ---------- */
+
+const constraint = (type) => queries.at(-1)?.constraints.find((c) => c.type === type);
+
+test("listProductsPage: ordena por createdAt desc, limita y devuelve items, cursor y done", async () => {
+  reset({
+    "products/a": { name: "A", createdAt: 3 },
+    "products/b": { name: "B", createdAt: 2 },
+    "products/c": { name: "C", createdAt: 1 },
+  });
+
+  const page = await store.listProductsPage({ pageSize: 2 });
+
+  const order = constraint("orderBy");
+  assert.deepEqual(order?.args, ["createdAt", "desc"]);
+  assert.equal(constraint("limit")?.n, 2);
+  assert.equal(constraint("where"), undefined, "sin catálogo no filtra");
+  assert.equal(constraint("startAfter"), undefined, "sin cursor no usa startAfter");
+
+  assert.deepEqual(page.items.map((p) => p.id), ["a", "b"]);
+  assert.equal(page.items[0].name, "A");
+  assert.equal(page.cursor.id, "b", "cursor = último documento");
+  assert.equal(page.done, false);
+});
+
+test("listProductsPage: con catalogId agrega where y trae solo ese catálogo", async () => {
+  reset({
+    "products/a": { name: "A", catalogId: "juguetes" },
+    "products/b": { name: "B", catalogId: "perfumes" },
+    "products/c": { name: "C", catalogId: "perfumes" },
+  });
+
+  const page = await store.listProductsPage({ catalogId: "perfumes", pageSize: 12 });
+
+  assert.deepEqual(constraint("where")?.args, ["catalogId", "==", "perfumes"]);
+  assert.deepEqual(page.items.map((p) => p.id), ["b", "c"]);
+});
+
+test("listProductsPage: startAfter continúa desde el cursor y done cuando hay menos de pageSize", async () => {
+  reset({
+    "products/a": { name: "A" },
+    "products/b": { name: "B" },
+    "products/c": { name: "C" },
+  });
+
+  const page = await store.listProductsPage({
+    pageSize: 12,
+    after: { id: "a", path: "products/a" },
+  });
+
+  assert.equal(constraint("startAfter")?.cursor.id, "a");
+  assert.deepEqual(page.items.map((p) => p.id), ["b", "c"]);
+  assert.equal(page.done, true, "3 documentos < 12");
+  assert.equal(page.cursor.id, "c");
+});
+
+test("listProductsPage: una página vacía devuelve cursor null y done", async () => {
+  reset();
+  const page = await store.listProductsPage({ pageSize: 12 });
+  assert.deepEqual(page.items, []);
+  assert.equal(page.cursor, null);
+  assert.equal(page.done, true);
+});
+
+test("countByCatalog y countAll usan getCountFromServer", async () => {
+  reset({
+    "products/a": { catalogId: "juguetes" },
+    "products/b": { catalogId: "perfumes" },
+    "products/c": { catalogId: "perfumes" },
+  });
+
+  assert.equal(await store.countByCatalog("perfumes"), 2);
+  assert.deepEqual(constraint("where")?.args, ["catalogId", "==", "perfumes"]);
+  assert.equal(await store.countAll(), 3);
+});
+
+test("assignCatalog: actualiza solo catalogId y devuelve cuántos actualizó", async () => {
+  reset({ "products/a": { name: "A" }, "products/b": { name: "B" } });
+
+  const updated = await store.assignCatalog(["a", "b", "a"], "juguetes");
+
+  assert.equal(updated, 2);
+  const updates = calls.filter((c) => c[0] === "update");
+  assert.deepEqual(updates.map((c) => c[1].path), ["products/a", "products/b"]);
+  for (const u of updates) assert.deepEqual(u[2], { catalogId: "juguetes" });
+  assert.equal(updates.length, 2);
+});
+
+test("assignCatalog: escribe en tandas de 400", async () => {
+  reset();
+  const ids = Array.from({ length: 401 }, (_, i) => `p${i}`);
+
+  const updated = await store.assignCatalog(ids, "juguetes");
+
+  assert.equal(updated, 401);
+  assert.equal(calls.filter((c) => c[0] === "update").length, 401);
+  assert.equal(calls.filter((c) => c[0] === "commit").length, 2);
+});
+
+test("assignCatalog: sin ids no escribe ni falla", async () => {
+  reset();
+  assert.equal(await store.assignCatalog([], "juguetes"), 0);
+  assert.equal(await store.assignCatalog(null, "juguetes"), 0);
+  assert.equal(calls.length, 0);
 });

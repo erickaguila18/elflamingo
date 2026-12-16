@@ -4,6 +4,7 @@ import { contactUrl } from "./contact.js";
 import { catalogOf } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
 import { DEFAULT_FILTERS, filterProducts, activeFilterCount } from "./filters.js";
+import { needsFullLoad } from "./paging.js";
 import { normalizeSocialUrl, detectNetwork } from "./site-settings.js";
 
 const money = (n) => formatPrice(n, APP);
@@ -19,11 +20,11 @@ export function catalogNavHTML(catalogs, activeId = null) {
   const list = Array.isArray(catalogs) ? catalogs : [];
   const active = !activeId;
   return `<nav class="catalog-nav" aria-label="Catálogos">
-    <a class="catalog-link${active ? " active" : ""}" href="#/"${active ? ' aria-current="page"' : ""}>Todos</a>
+    <a class="catalog-link${active ? " active" : ""}" href="#/" data-catalog-id=""${active ? ' aria-current="page"' : ""}>Todos</a>
     ${list.map((c) => {
       const current = activeId === c.id;
       // Icono del catálogo: nombre validado por iconHTML/normalizeIcon (fi-rr-*/fi-br-*).
-      return `<a class="catalog-link${current ? " active" : ""}" href="#/c/${encodeURIComponent(c.id)}"${current ? ' aria-current="page"' : ""}>${iconHTML(c.icon)}${h(c.name)}</a>`;
+      return `<a class="catalog-link${current ? " active" : ""}" href="#/c/${encodeURIComponent(c.id)}" data-catalog-id="${h(c.id)}"${current ? ' aria-current="page"' : ""}>${iconHTML(c.icon)}${h(c.name)}</a>`;
     }).join("")}
   </nav>`;
 }
@@ -72,21 +73,39 @@ function emptyResultsHTML(message) {
     <p class="filters-empty"><button type="button" class="btn ghost" id="clearFiltersEmpty">Limpiar filtros</button></p>`;
 }
 
-/* Portada (RF-13, RF-14, RF-15): tarjetas de catálogos con conteo + todos los productos. */
-export function homeHTML(catalogs, products = [], { filters = DEFAULT_FILTERS } = {}) {
+/* Pie de la lista (RF-19): botón para pedir otra tanda, «Cargando…» o el final. */
+export function loadMoreHTML({ loading = false, done = false, hasItems = false } = {}) {
+  const wrap = (content) => `<div class="load-more" aria-live="polite">${content}</div>`;
+  if (loading) return wrap('<p class="msg">Cargando…</p>');
+  if (!hasItems) return "";
+  if (done) return wrap('<p class="msg">No hay más productos</p>');
+  return wrap('<button type="button" class="btn ghost" id="loadMore">Ver más productos</button>');
+}
+
+/* Portada (RF-13, RF-14, RF-15, RF-19): tarjetas de catálogos con conteo + productos. */
+export function homeHTML(catalogs, products = [], { filters = DEFAULT_FILTERS, counts, paging } = {}) {
   const list = Array.isArray(catalogs) ? catalogs : [];
   const all = Array.isArray(products) ? products : [];
+  // counts desconocido: sin objeto se calcula de la lista cargada; con objeto,
+  // un valor no numérico significa «todavía no hay conteo» y se oculta.
+  const countFor = (c) => {
+    if (counts === undefined) return all.filter((p) => catalogOf(p) === c.id).length;
+    const value = counts?.[c.id];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
   const cards = list.map((c, i) => {
-    const count = all.filter((p) => catalogOf(p) === c.id).length;
+    const count = countFor(c);
     // Fondo pastel rotativo --p1…--p5; el icono sale del catálogo (validado).
     return `<a class="catalog-card p${(i % 5) + 1}" href="#/c/${encodeURIComponent(c.id)}">
       ${iconHTML(c.icon)}
       <h3>${h(c.name)}</h3>
-      <p>${h(String(count))} productos</p>
+      <p class="catalog-card-count" data-catalog-count="${h(c.id)}"${count === null ? " hidden" : ""}>${count === null ? "" : h(`${count} productos`)}</p>
     </a>`;
   }).join("");
   const items = filterProducts(all, filters);
-  const empty = all.length ? "Ningún producto coincide con los filtros." : "Aún no hay productos en el catálogo.";
+  const empty = needsFullLoad(filters) || all.length
+    ? "Ningún producto coincide con los filtros."
+    : "Aún no hay productos en el catálogo.";
   return `<section class="hero" aria-labelledby="heroTitle">
     <h1 id="heroTitle" class="hero-title">Encuentra lo que buscas</h1>
     <p class="hero-sub">Explora nuestros catálogos y descubre productos para ti.</p>
@@ -103,23 +122,34 @@ export function homeHTML(catalogs, products = [], { filters = DEFAULT_FILTERS } 
     ${searchBarHTML(list, filters)}
     <p class="catalog-count" aria-live="polite">${h(String(items.length))} productos</p>
     ${items.length ? listHTML(items) : emptyResultsHTML(empty)}
+    ${paging ? loadMoreHTML(paging) : ""}
   </section>
   ${filterDialogHTML(filters)}`;
 }
 
-/* Página de un catálogo (RF-13, RF-14): nombre, filtros, conteo y grid. */
-export function catalogPageHTML(catalog, products = [], { filters = DEFAULT_FILTERS, catalogs = [] } = {}) {
+/* Página de un catálogo (RF-13, RF-14, RF-19): nombre, filtros, conteo y grid.
+ * `count` desconocido (null) omite «N productos». */
+export function catalogPageHTML(catalog, products = [], { filters = DEFAULT_FILTERS, catalogs = [], count, paging } = {}) {
   const all = Array.isArray(products) ? products : [];
   const options = Array.isArray(catalogs) ? [...catalogs] : [];
   if (catalog && !options.some((c) => c.id === catalog.id)) options.push(catalog);
   const items = filterProducts(all, filters);
   const name = catalog?.name ?? "";
-  const empty = all.length ? "Ningún producto coincide con los filtros." : "Aún no hay productos en este catálogo.";
+  const empty = needsFullLoad(filters) || all.length
+    ? "Ningún producto coincide con los filtros."
+    : "Aún no hay productos en este catálogo.";
+  const total = count === undefined
+    ? items.length
+    : typeof count === "number" && Number.isFinite(count) ? count : null;
+  const countHTML = total === null
+    ? ""
+    : `<p class="catalog-count" aria-live="polite">${h(`${total} productos`)}</p>`;
   return `<section class="catalog-page" aria-labelledby="catalogTitle">
     <h1 id="catalogTitle">${h(name)}</h1>
     ${searchBarHTML(options, filters)}
-    <p class="catalog-count" aria-live="polite">${h(String(items.length))} productos</p>
+    ${countHTML}
     ${items.length ? listHTML(items) : emptyResultsHTML(empty)}
+    ${paging ? loadMoreHTML(paging) : ""}
   </section>
   ${filterDialogHTML(filters)}`;
 }

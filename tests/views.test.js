@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML } from "../public/js/views.js";
+import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML, loadMoreHTML } from "../public/js/views.js";
 import { summarize } from "../public/js/stats.js";
 import { formatPrice, escapeHtml } from "../public/js/format.js";
 import { APP } from "../public/js/config.js";
@@ -222,7 +222,7 @@ test("catalogNavHTML muestra Todos y un enlace por catálogo con icono", () => {
 
 test("catalogNavHTML marca el catálogo activo con aria-current", () => {
   const html = catalogNavHTML(CATALOGS, "perfumes");
-  assert.match(html, /class="catalog-link active" href="#\/c\/perfumes" aria-current="page"/);
+  assert.match(html, /class="catalog-link active" href="#\/c\/perfumes"[^>]*aria-current="page"/);
   assert.ok(!/class="catalog-link active" href="#\/c\/juguetes"/.test(html));
   assert.ok(!/class="catalog-link active" href="#\/"[^>]*aria-current/.test(html), "Todos no está activo");
 });
@@ -276,6 +276,79 @@ test("catalogPageHTML escapa el nombre del catálogo", () => {
   const html = catalogPageHTML({ id: "x", name: '<img src=x onerror="alert(1)">' }, []);
   assert.ok(html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"), "nombre escapado");
   assert.ok(!html.includes("<img"), "sin etiqueta img");
+});
+
+/* ---------- carga por tandas (RF-19) ---------- */
+
+test("loadMoreHTML con productos y sin terminar muestra el botón Ver más productos", () => {
+  const html = loadMoreHTML({ hasItems: true });
+  assert.ok(html.includes('aria-live="polite"'), "contenedor aria-live");
+  assert.ok(html.includes('id="loadMore"'), "botón loadMore");
+  assert.ok(html.includes("Ver más productos"), "texto del botón");
+  assert.ok(!html.includes("Cargando…"), "no está cargando");
+  assert.ok(!html.includes("No hay más productos"), "todavía hay más");
+});
+
+test("loadMoreHTML mientras carga muestra Cargando… sin botón", () => {
+  const html = loadMoreHTML({ loading: true, hasItems: true });
+  assert.ok(html.includes('aria-live="polite"'), "contenedor aria-live");
+  assert.ok(html.includes("Cargando…"), "texto Cargando…");
+  assert.ok(!html.includes('id="loadMore"'), "sin botón");
+});
+
+test("loadMoreHTML sin más productos muestra No hay más productos", () => {
+  const html = loadMoreHTML({ hasItems: true, done: true });
+  assert.ok(html.includes('aria-live="polite"'), "contenedor aria-live");
+  assert.ok(html.includes("No hay más productos"), "texto final");
+  assert.ok(!html.includes('id="loadMore"'), "sin botón");
+});
+
+test("loadMoreHTML sin productos no pinta nada", () => {
+  assert.equal(loadMoreHTML({ hasItems: false }), "");
+  assert.equal(loadMoreHTML(), "");
+});
+
+test("homeHTML con conteos desconocidos omite «N productos»", () => {
+  const html = homeHTML(CATALOGS, CATALOG_PRODUCTS, { counts: { juguetes: null } });
+  assert.ok(!html.includes("2 productos"), "no pinta el conteo de juguetes");
+  assert.ok(!html.includes("1 productos"), "no pinta el conteo de perfumes");
+  assert.ok(html.includes("Juguetes"), "la tarjeta sigue");
+  assert.ok(html.includes("Perfumes"), "la otra tarjeta sigue");
+  assert.match(html, /data-catalog-count="juguetes"[^>]*hidden/, "conteo oculto");
+});
+
+test("homeHTML usa los conteos recibidos", () => {
+  const html = homeHTML(CATALOGS, CATALOG_PRODUCTS, { counts: { juguetes: 7, perfumes: 3 } });
+  assert.ok(html.includes("7 productos"));
+  assert.ok(html.includes("3 productos"));
+  assert.ok(!html.includes("2 productos"), "no usa el conteo de la lista cargada");
+});
+
+test("homeHTML con paginación pinta el botón Ver más productos", () => {
+  const html = homeHTML(CATALOGS, CATALOG_PRODUCTS, {
+    filters: { ...DEFAULT_FILTERS, catalogId: "juguetes" },
+    counts: { juguetes: 2, perfumes: 1 },
+    paging: { hasItems: true },
+  });
+  assert.ok(html.includes("Ver más productos"), "botón de paginación");
+  assert.ok(html.includes('id="loadMore"'), "id del botón");
+});
+
+test("catalogPageHTML con conteo desconocido omite «N productos»", () => {
+  const html = catalogPageHTML(CATALOGS[1], [CATALOG_PRODUCTS[1]], { count: null });
+  assert.ok(!/\d+ productos/.test(html), "sin conteo");
+  assert.ok(html.includes("Perfume floral"), "producto en el grid");
+});
+
+test("catalogPageHTML usa el conteo recibido", () => {
+  const html = catalogPageHTML(CATALOGS[1], [CATALOG_PRODUCTS[1]], { count: 9 });
+  assert.ok(html.includes("9 productos"), "conteo total");
+  assert.ok(!html.includes("1 productos"), "no usa los productos mostrados");
+});
+
+test("catalogPageHTML con paginación pinta el botón Ver más productos", () => {
+  const html = catalogPageHTML(CATALOGS[1], [CATALOG_PRODUCTS[1]], { paging: { hasItems: true } });
+  assert.ok(html.includes("Ver más productos"), "botón de paginación");
 });
 
 test("detailHTML con catálogo enlaza de vuelta a #/c/<id>", () => {
