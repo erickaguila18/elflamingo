@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateProduct, parsePrice, margin, AVAILABILITY } from "../public/js/validation.js";
+import { validateProduct, parsePrice, margin, AVAILABILITY, MAX_PHOTO_BYTES, MAX_ORIGINAL_BYTES, validatePhotos } from "../public/js/validation.js";
 
 const ok = { name: "Bolsa tejida", description: "Hecha a mano", price: 350, cost: 150, stock: 2 };
 
@@ -55,4 +55,25 @@ test("parsePrice limpia símbolos y rechaza vacío", () => {
 test("margin calcula porcentaje", () => {
   assert.equal(margin(200, 150), 25);
   assert.equal(margin(0, 10), null);
+});
+
+test("RF-22: constantes de tamaño de fotos", () => {
+  assert.equal(MAX_PHOTO_BYTES, 700000);
+  assert.equal(MAX_ORIGINAL_BYTES, 20000000);
+});
+
+test("RF-22: validatePhotos acepta fotos dentro del límite y lista vacía", () => {
+  const ok = "data:image/jpeg;base64," + "A".repeat(1000);
+  const exact = "data:image/jpeg;base64," + "A".repeat(933334); // 700000 bytes
+  assert.deepEqual(validatePhotos([ok, exact]), { valid: true, error: "" });
+  assert.deepEqual(validatePhotos([]), { valid: true, error: "" });
+});
+
+test("RF-22: validatePhotos rechaza una foto que excede 700 KB e indica cuál", () => {
+  const ok = "data:image/jpeg;base64," + "A".repeat(1000);
+  const tooBig = "data:image/jpeg;base64," + "A".repeat(933338); // 700003 bytes
+  const res = validatePhotos([ok, tooBig]);
+  assert.equal(res.valid, false);
+  assert.match(res.error, /foto 2/i);
+  assert.match(res.error, /700 KB/);
 });

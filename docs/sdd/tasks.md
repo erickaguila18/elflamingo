@@ -90,6 +90,11 @@
 - [x] T91 `admin.js`: pestañas con iconos y comentarios de verificación, formulario reordenado con teclados/atributos y acción fija de Guardar dentro de `form#pf`, fila de inventario con «Registrar venta» y `<details class="row-menu">`, y cierre de menús al elegir opción o tocar fuera (RF-21)
 - [x] T92 `styles.css`: reglas móviles (≤760 px) de barra inferior de pestañas, barra fija de acción, padding para no tapar contenido, formulario en una columna, inventario en tarjetas, resumen 2 columnas y Sitio en una columna, conservando temas y `prefers-reduced-motion` (RF-21)
 - [x] T93 Pruebas de RF-21 en `tests/admin.test.js` (orden y atributos del formulario, pestañas con iconos, menú de inventario y reglas móviles) y `npm test` completo (RF-21)
+- [x] T94 RF-22 «Fotos desde el celular» en spec y plan (compresión JPEG 900 px con reintentos y límite 700 KB, rechazo de original >20 MB, formato incompatible, «Procesando fotos…», portada elegible y máximo 4) (RF-22)
+- [x] T95 `validation.js`: exportar `MAX_PHOTO_BYTES`, `MAX_ORIGINAL_BYTES` y `validatePhotos(photos)` con `dataUrlBytes`, y pruebas de fotos válidas, excedida y lista vacía en `tests/validation.test.js` (RF-22)
+- [x] T96 `images.js`: intentos puros de compresión (0.72, 0.55, 0.4 y reducción a 720 px) y `compressImage` con rechazo de original >20 MB, error reconocible de formato incompatible y límite 700 KB; pruebas en `tests/images.test.js` (RF-22)
+- [x] T97 `admin.js`: estado «Procesando fotos…» con Guardar deshabilitado, errores por foto en `[data-e="photos"]`, botón «Hacer portada» que reordena las fotos y `validatePhotos` antes de guardar; pruebas en `tests/admin.test.js` (RF-22)
+- [x] T98 Ejecutar `npm test` completo, incluido `tests/ids.test.js`, y revisar archivos cambiados sin hacer commit (RF-22)
 
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

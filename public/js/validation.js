@@ -1,9 +1,26 @@
 import { normalizeStock } from "./stock.js";
+import { dataUrlBytes } from "./images.js";
 
 export const MIN_PHOTOS = 1;
 export const MAX_PHOTOS = 4;
+// RF-22: límites de peso para fotos comprimidas y originales.
+export const MAX_PHOTO_BYTES = 700000;
+export const MAX_ORIGINAL_BYTES = 20000000;
 // RF-17: la disponibilidad pública se deriva de stock/sold; el admin ya no la elige.
 export const AVAILABILITY = ["disponible", "agotado", "vendido"];
+
+export function validatePhotos(photos) {
+  const list = Array.isArray(photos) ? photos : [];
+  for (let i = 0; i < list.length; i++) {
+    if (dataUrlBytes(list[i]) > MAX_PHOTO_BYTES) {
+      return {
+        valid: false,
+        error: `La foto ${i + 1} pesa demasiado: supera el máximo de 700 KB.`,
+      };
+    }
+  }
+  return { valid: true, error: "" };
+}
 
 export function parsePrice(v) {
   const n = Number(String(v ?? "").replace(/[$,\s]/g, ""));

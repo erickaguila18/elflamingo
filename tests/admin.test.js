@@ -109,3 +109,30 @@ test("RF-21: CSS móvil con pestañas fijas, barra de guardar, tarjetas, resumen
   assert.match(mobileCss, /#pf[^{]*\{[^}]*font-size:16px/, "campos del formulario a 16 px");
   assert.match(mobileCss, /#pf[^{]*\{[^}]*min-height:44px/, "campos del formulario de 44 px");
 });
+
+test("RF-22: admin procesa fotos con los límites y deshabilita Guardar mientras muestra Procesando fotos…", () => {
+  assert.match(ADMIN, /MAX_PHOTO_BYTES/, "usa MAX_PHOTO_BYTES");
+  assert.match(ADMIN, /MAX_ORIGINAL_BYTES/, "usa MAX_ORIGINAL_BYTES");
+  assert.match(ADMIN, /Procesando fotos…/, "texto de procesamiento");
+  assert.match(ADMIN, /disabled\s*=\s*(?:true|busy|processing)/, "deshabilita Guardar durante el proceso");
+});
+
+test("RF-22: admin muestra errores por foto en [data-e=\"photos\"] y continúa con las demás", () => {
+  assert.match(ADMIN, /\[data-e=["']photos["']\]/, "elemento de error de fotos");
+  assert.match(ADMIN, /errors\.push/, "acumula errores por foto");
+  assert.match(ADMIN, /for\s*\([^)]*files/, "recorre todas las fotos seleccionadas");
+});
+
+test("RF-22: Hacer portada mueve la foto al primer lugar y la miniatura sale de la primera", () => {
+  assert.match(ADMIN, /Hacer portada/, "botón Hacer portada");
+  assert.match(ADMIN, /data-cover=/, "marca de portada");
+  assert.match(ADMIN, /photos\.unshift/, "mueve la foto al primer lugar");
+  assert.match(ADMIN, /resizeDataUrl\(photos\[0\]\)/, "miniatura de la primera foto");
+});
+
+test("RF-22: onSave llama a validatePhotos antes de guardar", () => {
+  const save = ADMIN.slice(ADMIN.indexOf("async function onSave(e)"), ADMIN.indexOf("export async function showAdmin"));
+  const check = save.indexOf("validatePhotos(photos)");
+  assert.ok(check >= 0, "llama a validatePhotos");
+  assert.ok(check < save.indexOf("store.saveProduct"), "valida antes de guardar");
+});

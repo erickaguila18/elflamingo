@@ -5,7 +5,7 @@ import { summaryHTML, socialsHTML } from "./views.js";
 import { summarize } from "./stats.js";
 import { escapeHtml as h, formatPrice, availabilityLabel } from "./format.js";
 import { APP } from "./config.js";
-import { validateProduct, parsePrice, margin, MAX_PHOTOS } from "./validation.js";
+import { validateProduct, validatePhotos, parsePrice, margin, MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_ORIGINAL_BYTES } from "./validation.js";
 import { compressImage, resizeDataUrl } from "./images.js";
 import { describeError } from "./errors.js";
 import { buildProduct } from "./product.js";
@@ -28,6 +28,7 @@ import {
 /* RF-16: estado interno del panel admin. */
 let currentCtx = null;
 let photos = [], editId = null, editingCatalogId = null, editSold = 0;
+let processingPhotos = false, photoJob = 0;
 let inventoryCatalog = "", inventoryQuery = "", inventoryLimit = 15;
 let siteSocials = [];
 
@@ -404,15 +405,43 @@ function startNewProduct(catalogId) {
   f().scrollIntoView({ behavior: "smooth" });
 }
 
+/* RF-22: estado de procesamiento de fotos y mensaje en el campo de fotografías. */
+function setPhotosProcessing(busy) {
+  processingPhotos = busy;
+  const saveBtn = document.getElementById("save");
+  if (saveBtn) saveBtn.disabled = busy;
+  const errEl = document.querySelector('[data-e="photos"]');
+  if (busy && errEl) errEl.textContent = "Procesando fotos…";
+}
+
 function drawSlots() {
-  document.getElementById("slots").innerHTML = photos.map((s, i) => `<div class="slot"><img src="${h(s)}" alt=""><button type="button" data-rm="${i}" aria-label="Quitar foto">×</button></div>`).join("");
-  document.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { photos.splice(+b.dataset.rm, 1); drawSlots(); }));
+  document.getElementById("slots").innerHTML = photos.map((s, i) => `<div class="slot">
+      <div class="slot-media"><img src="${h(s)}" alt=""><button type="button" class="slot-remove" data-rm="${i}" aria-label="Quitar foto">×</button></div>
+      <button type="button" class="btn ghost slot-cover" data-cover="${i}"${i === 0 ? " disabled" : ""}>Hacer portada</button>
+    </div>`).join("");
+  document.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => {
+    photos.splice(+b.dataset.rm, 1);
+    drawSlots();
+  }));
+  document.querySelectorAll("[data-cover]").forEach((b) => b.addEventListener("click", () => {
+    const index = +b.dataset.cover;
+    if (!Number.isInteger(index) || index <= 0 || index >= photos.length) return;
+    const [cover] = photos.splice(index, 1);
+    photos.unshift(cover);
+    drawSlots();
+  }));
 }
 function resetForm() {
   editId = null;
   editSold = 0;
   photos = [];
+  photoJob++;
+  setPhotosProcessing(false);
   HTMLFormElement.prototype.reset.call(f());
+  const saveBtn = document.getElementById("save");
+  if (saveBtn) saveBtn.textContent = "Guardar producto";
+  const photoErr = document.querySelector('[data-e="photos"]');
+  if (photoErr) photoErr.textContent = "";
   document.getElementById("ft").textContent = "Nuevo producto";
   const catalogSelect = document.getElementById("catalogId");
   if (catalogSelect) catalogSelect.value = DEFAULT_CATALOG_ID;
@@ -593,11 +622,40 @@ function bindAdmin(catalogs, list, priv) {
   ["price", "cost"].forEach((id) => document.getElementById(id).addEventListener("input", updMargin));
   document.getElementById("stock").addEventListener("input", updStockPreview);
   document.getElementById("files").addEventListener("change", async (e) => {
-    for (const file of e.target.files) {
-      if (photos.length >= MAX_PHOTOS) { currentCtx.toast("Máximo 4 fotografías."); break; }
-      try { photos.push(await compressImage(file)); } catch { currentCtx.toast("No se pudo leer una imagen."); }
+    const input = e.target;
+    const files = [...input.files];
+    input.value = "";
+    if (!files.length) return;
+    const job = ++photoJob;
+    const errEl = document.querySelector('[data-e="photos"]');
+    const errors = [];
+    setPhotosProcessing(true);
+    try {
+      for (let i = 0; i < files.length; i++) {
+        if (job !== photoJob) return;
+        if (photos.length >= MAX_PHOTOS) {
+          currentCtx.toast("Máximo 4 fotografías.");
+          break;
+        }
+        try {
+          const dataUrl = await compressImage(files[i], {
+            maxOriginalBytes: MAX_ORIGINAL_BYTES,
+            maxPhotoBytes: MAX_PHOTO_BYTES,
+          });
+          if (job !== photoJob) return;
+          photos.push(dataUrl);
+          drawSlots();
+        } catch (err) {
+          if (job !== photoJob) return;
+          errors.push(`Foto ${i + 1}: ${err?.message || "No se pudo procesar la foto."}`);
+        }
+      }
+    } finally {
+      if (job === photoJob) {
+        setPhotosProcessing(false);
+        if (errEl) errEl.textContent = errors.join(" ");
+      }
     }
-    e.target.value = ""; drawSlots();
   });
   f().addEventListener("submit", onSave);
   currentCtx.app.querySelectorAll("[data-create-in]").forEach((b) => b.addEventListener("click", () => startNewProduct(b.dataset.createIn)));
@@ -613,6 +671,8 @@ async function editProduct(id, priv) {
   const entry = priv?.[id] ?? {};
   const { stock, sold } = resolveStock(p, entry);
   editId = id; editSold = sold; photos = [...p.photos];
+  photoJob++;
+  setPhotosProcessing(false);
   document.getElementById("ft").textContent = "Editar producto";
   ["name", "description"].forEach((k) => (document.getElementById(k).value = p[k] ?? ""));
   document.getElementById("price").value = p.price;
@@ -626,10 +686,13 @@ async function editProduct(id, priv) {
 
 async function onSave(e) {
   e.preventDefault();
+  if (processingPhotos) return;
   const { data, cost, stock } = buildProduct({ name: fv("name"), description: fv("description"), price: fv("price"), cost: fv("cost"), stock: fv("stock"), catalogId: fv("catalogId") });
+  const photoCheck = validatePhotos(photos);
   const { valid, errors } = validateProduct({ ...data, cost, stock }, photos.length);
+  if (!photoCheck.valid) errors.photos = photoCheck.error;
   document.querySelectorAll("[data-e]").forEach((el) => (el.textContent = errors[el.dataset.e] ?? ""));
-  if (!valid) return;
+  if (!valid || !photoCheck.valid) return;
   const btn = document.getElementById("save"); btn.disabled = true; btn.textContent = "Guardando…";
   try {
     const thumb = await resizeDataUrl(photos[0]);
