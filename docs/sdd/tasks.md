@@ -76,6 +76,10 @@
 - [x] T77 `store.js` con `listProductsPage`, `countByCatalog`, `countAll` y `assignCatalog`; pruebas (RF-19)
 - [x] T78 `firestore.indexes.json` (products: catalogId ASC + createdAt DESC), registro en `firebase.json` y sección «Índice de Firestore» en README (RF-19)
 - [x] T79 Tarjeta «Productos sin catálogo» en el panel (Catálogos): conteo, confirmación, `assignCatalog`, toast y refresco (RF-19)
+- [x] T80 Criterios de la parte pública de RF-19 en spec y plan: «Cargando…», «No hay más productos», enlace Todos y cachés (RF-19)
+- [x] T81 `views.js` con `loadMoreHTML` y conteos desconocidos en `homeHTML` / `catalogPageHTML`; pruebas (RF-19)
+- [x] T82 `app.js` público: catálogo efectivo, modo paginado con `listProductsPage`/`mergePage`, modo filtrado con `nextShown`, caída por `failed-precondition` y conteos en segundo plano (RF-19)
+- [x] T83 Portada con el primer catálogo activo, enlace «Todos» equivalente al selector e invalidación de las cachés al guardar, borrar o vender (RF-19)
 
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

@@ -78,8 +78,8 @@
   - El texto del pie se ve legible sobre cualquier color de fondo (color de texto calculado por contraste WCAG).
   - Si Firestore falla o no hay ajustes, se usan los predeterminados.
 - **RF-19 Catálogo inicial y carga parcial**: la portada carga por tandas para no leer todo el catálogo de golpe.
-  - Al abrir la portada `#/` solo está activo el primer catálogo según el orden (hoy «Juguetes») mientras el visitante no elija otro; «Todos» sigue disponible como opción.
-  - La lista carga 12 productos y el botón «Ver más productos» pide 12 más a Firestore; cuando no hay más, el botón se reemplaza por «No hay más productos».
+  - Al abrir la portada `#/` solo está activo el primer catálogo según el orden (hoy «Juguetes») mientras el visitante no elija otro; «Todos» sigue disponible como opción. El enlace «Todos» de la barra de catálogos equivale a elegir «Todos» en el selector y queda marcado como activo.
+  - La lista carga 12 productos y el botón «Ver más productos» pide 12 más a Firestore; mientras se pide una tanda el botón muestra «Cargando…» y queda deshabilitado; cuando no hay más, el botón se reemplaza por «No hay más productos». Al volver a un catálogo ya cargado no se vuelve a pedir.
   - Si hay texto de búsqueda, precio mínimo o máximo, orden distinto de «recent» u «Ocultar vendidos», se cargan una sola vez los productos del catálogo elegido y el filtrado se hace en el navegador mostrando de 12 en 12 sin nuevas peticiones.
   - Si el índice de Firestore no existe todavía, la app carga todo y pagina en el navegador sin mostrar error.
   - Los conteos de las tarjetas de catálogo salen de consultas de conteo y, si fallan, se ocultan.
@@ -150,6 +150,8 @@
 - Dado que el admin pulsa «Restablecer valores», entonces el formulario carga `DEFAULT_SITE` sin guardar nada hasta pulsar «Guardar cambios» (RF-18).
 - Dada la portada `#/` sin elección del visitante, entonces el catálogo activo es el primero según el orden (hoy «Juguetes») y «Todos» sigue disponible en el selector (RF-19).
 - Dada la lista de la portada, entonces se muestran 12 productos y «Ver más productos» pide 12 más con `startAfter`; al agotarse se muestra «No hay más productos» (RF-19).
+- Mientras se pide una tanda, el botón muestra «Cargando…» y queda deshabilitado; al volver a un catálogo ya cargado no se repite la petición (RF-19).
+- Dado el enlace «Todos» de la barra de catálogos, entonces equivale a elegir «Todos» en el selector, queda activo y la portada muestra todos los productos (RF-19).
 - Dado texto de búsqueda, precio mínimo, precio máximo, orden distinto de «recent» u «Ocultar vendidos», entonces se leen una sola vez los productos del catálogo elegido, se filtran en el navegador y se muestran de 12 en 12 sin nuevas peticiones (RF-19).
 - Dado que el índice compuesto de Firestore no existe, entonces la app carga todo y pagina en el navegador sin mostrar error (RF-19).
 - Dados los conteos de las tarjetas de catálogo, entonces salen de `getCountFromServer`; si la consulta falla, el conteo se oculta sin romper la portada (RF-19).
