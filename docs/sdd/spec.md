@@ -53,6 +53,11 @@
   - El botón «Filtros» muestra cuántos filtros hay activos (catálogo, precio mínimo, precio máximo, orden distinto de «recent» y «Ocultar vendidos»); el texto de búsqueda no cuenta.
   - Si no hay resultados, se muestra un mensaje y el botón «Limpiar filtros».
   - Filtrar es en el cliente: no se vuelve a leer Firestore y el estado de los filtros se conserva en memoria al navegar.
+- **RF-15 Identidad visual e iconos**: todo el sitio usa iconos Uicons (regular rounded) con `aria-hidden` y siempre acompañados de texto o `aria-label`; si el CDN de iconos falla, la app sigue siendo usable; el pie de página incluye la atribución a Uicons; los temas claro y oscuro se mantienen intactos.
+  - Los iconos se pintan con `iconHTML(name)` de `icons.js`; el nombre se valida con `normalizeIcon` y un nombre inválido cae en `fi-rr-box`.
+  - La hoja de iconos se carga con versión fijada `4.0.0` desde el CDN; la de marcas se usa solo para `fi-brands-*` (por ejemplo, WhatsApp).
+  - Si la hoja de iconos no carga, el texto de cada control sigue visible y utilizable (el icono simplemente no se dibuja).
+  - El CDN no introduce dependencias de build ni de npm; la atribución visible está en el pie de página.
 - **RF-16 Panel por secciones**: el panel admin se organiza en pestañas con ruta propia: Resumen (`#/admin`), Crear (`#/admin/crear`), Inventario (`#/admin/inventario`), Catálogos (`#/admin/catalogos`) y Sitio (`#/admin/sitio`); `#/admin` equivale a Resumen y una pestaña desconocida cae en Resumen.
   - Resumen: tarjetas del resumen financiero.
   - Crear: formulario de crear y editar producto, con los botones «Crear en <catálogo>».
@@ -117,11 +122,6 @@
   - Criterios de aceptación:
     - Una foto que no se pueda dejar bajo 700 KB se rechaza con un mensaje claro y no se guarda nada.
     - La portada elegida es la que se usa para la miniatura.
-- **RF-15 Identidad visual e iconos**: todo el sitio usa iconos Uicons (regular rounded) con `aria-hidden` y siempre acompañados de texto o `aria-label`; si el CDN de iconos falla, la app sigue siendo usable; el pie de página incluye la atribución a Uicons; los temas claro y oscuro se mantienen intactos.
-  - Los iconos se pintan con `iconHTML(name)` de `icons.js`; el nombre se valida con `normalizeIcon` y un nombre inválido cae en `fi-rr-box`.
-  - La hoja de iconos se carga con versión fijada `4.0.0` desde el CDN; la de marcas se usa solo para `fi-brands-*` (por ejemplo, WhatsApp).
-  - Si la hoja de iconos no carga, el texto de cada control sigue visible y utilizable (el icono simplemente no se dibuja).
-  - El CDN no introduce dependencias de build ni de npm; la atribución visible está en el pie de página.
 
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
