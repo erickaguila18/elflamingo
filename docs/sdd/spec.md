@@ -96,6 +96,17 @@
     - El menú se cierra con Esc, con el botón «Cerrar», al tocar fuera y al elegir un enlace.
     - Al abrir la búsqueda el foco va al campo de texto.
     - En escritorio todo se ve como hoy.
+- **RF-21 Panel móvil**: en pantallas de hasta 760 px el panel de administración se adapta para gestionar productos cómodamente desde el teléfono, sin cambiar el panel de escritorio.
+  - Las pestañas del panel se muestran como una barra de navegación fija en la parte inferior, con icono y etiqueta, que respeta `env(safe-area-inset-bottom)` y resalta la pestaña activa.
+  - El formulario de Crear sigue este orden de DOM y visual (sin `order` de CSS): Fotografías, Nombre, Catálogo, Precio al público, Precio de inversión, Existencias y Descripción. El campo de archivos mantiene `accept="image/*"` y `multiple`, sin `capture`, para elegir cámara o galería.
+  - Una barra de acción fija inferior mantiene visible el botón «Guardar producto» dentro del formulario.
+  - Los campos usan el teclado adecuado: `inputmode="decimal"` en los precios, `inputmode="numeric"` en existencias y `type="tel"` en el WhatsApp, con `enterkeyhint="next"` y `autocomplete="off"`.
+  - Cada fila del inventario muestra como acción principal «Registrar venta» y un menú «⋯» con Ver, Editar, Revertir venta y Borrar.
+  - Las tarjetas del resumen usan 2 columnas. Las tarjetas de la pestaña Sitio, incluidos los selectores de color, caben en una columna sin desplazamiento horizontal desde 360 px.
+  - Criterios de aceptación:
+    - El contenido nunca queda tapado por las barras fijas (pestañas y acción de guardar).
+    - Ningún botón táctil mide menos de 44 px.
+    - El menú «⋯» se cierra al elegir una opción y al tocar fuera.
 - **RF-15 Identidad visual e iconos**: todo el sitio usa iconos Uicons (regular rounded) con `aria-hidden` y siempre acompañados de texto o `aria-label`; si el CDN de iconos falla, la app sigue siendo usable; el pie de página incluye la atribución a Uicons; los temas claro y oscuro se mantienen intactos.
   - Los iconos se pintan con `iconHTML(name)` de `icons.js`; el nombre se valida con `normalizeIcon` y un nombre inválido cae en `fi-rr-box`.
   - La hoja de iconos se carga con versión fijada `4.0.0` desde el CDN; la de marcas se usa solo para `fi-brands-*` (por ejemplo, WhatsApp).
@@ -174,6 +185,11 @@
 - En pantallas de hasta 760 px, entonces los catálogos se desplazan horizontalmente con fichas, el grid usa 2 columnas, los filtros ocupan toda la pantalla y el botón de WhatsApp del detalle queda fijo abajo con `env(safe-area-inset-bottom)` (RF-20).
 - Desde 360 px de ancho no hay desplazamiento horizontal, los controles táctiles miden al menos 44 × 44 px y los campos de texto usan 16 px (RF-20).
 - En escritorio, entonces el encabezado, el buscador, los filtros y el diseño se ven como hoy (RF-20).
+- En pantallas de hasta 760 px, entonces las pestañas del panel son una barra inferior fija con icono, etiqueta, pestaña activa resaltada y `env(safe-area-inset-bottom)` (RF-21).
+- Dado el formulario de Crear en móvil, entonces el orden del DOM es Fotografías, Nombre, Catálogo, Precio al público, Precio de inversión, Existencias, Descripción y el botón «Guardar producto» queda visible en una barra de acción fija inferior (RF-21).
+- Dados los campos de precio, existencias y WhatsApp, entonces usan `inputmode="decimal"`, `inputmode="numeric"` y `type="tel"` respectivamente, con `enterkeyhint="next"` y `autocomplete="off"`; el campo de fotos conserva `accept="image/*"`, `multiple` y sin `capture` (RF-21).
+- Dada una fila del inventario en móvil, entonces muestra «Registrar venta» como acción principal y un menú «⋯» con Ver, Editar, Revertir venta y Borrar; el menú se cierra al elegir una opción y al tocar fuera (RF-21).
+- En móvil, entonces el resumen usa 2 columnas, las tarjetas de Sitio y sus selectores de color caben en una columna desde 360 px, el contenido no queda tapado por las barras fijas y ningún botón táctil mide menos de 44 px (RF-21).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins.

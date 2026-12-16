@@ -86,6 +86,10 @@
 - [x] T87 `app.js`: panel de búsqueda plegable en móvil con `matchMedia` solo para el estado inicial, foco y scroll al enviar, y drawer conectado (abrir/cerrar con Cerrar, Esc, clic fuera y enlaces) (RF-20)
 - [x] T88 `styles.css`: reglas móviles (≤760 px) de encabezado compacto, fichas de catálogo con scroll-snap, grid de 2 columnas, filtros a pantalla completa, detalle con barra fija de WhatsApp, campos a 16 px y controles de 44 × 44 px, con `100dvh`, temas y `prefers-reduced-motion` (RF-20)
 - [x] T89 Verificar `npm test` (incluido `tests/ids.test.js`) y que el escritorio no cambia (RF-20)
+- [x] T90 RF-21 «Panel móvil» en spec y plan (barra inferior de pestañas, orden y teclados del formulario, barra fija de Guardar, menú de inventario, resumen 2 columnas y Sitio sin desbordamiento) (RF-21)
+- [x] T91 `admin.js`: pestañas con iconos y comentarios de verificación, formulario reordenado con teclados/atributos y acción fija de Guardar dentro de `form#pf`, fila de inventario con «Registrar venta» y `<details class="row-menu">`, y cierre de menús al elegir opción o tocar fuera (RF-21)
+- [x] T92 `styles.css`: reglas móviles (≤760 px) de barra inferior de pestañas, barra fija de acción, padding para no tapar contenido, formulario en una columna, inventario en tarjetas, resumen 2 columnas y Sitio en una columna, conservando temas y `prefers-reduced-motion` (RF-21)
+- [x] T93 Pruebas de RF-21 en `tests/admin.test.js` (orden y atributos del formulario, pestañas con iconos, menú de inventario y reglas móviles) y `npm test` completo (RF-21)
 
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

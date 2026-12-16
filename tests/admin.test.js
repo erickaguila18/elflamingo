@@ -1,0 +1,111 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ADMIN = fs.readFileSync(path.join(ROOT, "public", "js", "admin.js"), "utf8");
+const CSS = fs.readFileSync(path.join(ROOT, "public", "css", "styles.css"), "utf8");
+
+const createForm = ADMIN.slice(ADMIN.indexOf("const createForm ="), ADMIN.indexOf("const inventoryPanel ="));
+const mobileCss = CSS.slice(CSS.indexOf("@media(max-width:760px)"));
+
+function tagFor(source, id) {
+  const i = source.indexOf(`id="${id}"`);
+  assert.ok(i >= 0, `no se encontró id="${id}"`);
+  const start = source.lastIndexOf("<", i);
+  const end = source.indexOf(">", i);
+  return source.slice(start, end + 1);
+}
+
+test("RF-21: el formulario de Crear mantiene el orden de DOM pedido", () => {
+  const ids = ["files", "name", "catalogId", "price", "cost", "stock", "description"];
+  const positions = ids.map((id) => createForm.indexOf(`id="${id}"`));
+  for (let i = 0; i < positions.length; i++) {
+    assert.ok(positions[i] >= 0, `falta id="${ids[i]}" en el formulario`);
+    if (i > 0) assert.ok(positions[i] > positions[i - 1], `${ids[i]} debe ir después de ${ids[i - 1]}`);
+  }
+});
+
+test("RF-21: los campos usan los teclados y atributos indicados", () => {
+  for (const id of ["price", "cost"]) {
+    const tag = tagFor(createForm, id);
+    assert.match(tag, /inputmode="decimal"/, `${id} inputmode decimal`);
+    assert.match(tag, /enterkeyhint="next"/, `${id} enterkeyhint next`);
+    assert.match(tag, /autocomplete="off"/, `${id} autocomplete off`);
+  }
+  const stock = tagFor(createForm, "stock");
+  assert.match(stock, /inputmode="numeric"/, "stock inputmode numeric");
+  assert.match(stock, /enterkeyhint="next"/, "stock enterkeyhint next");
+  assert.match(stock, /autocomplete="off"/, "stock autocomplete off");
+
+  for (const id of ["name", "description"]) {
+    const tag = tagFor(createForm, id);
+    assert.match(tag, /enterkeyhint="next"/, `${id} enterkeyhint next`);
+    assert.match(tag, /autocomplete="off"/, `${id} autocomplete off`);
+  }
+
+  const wa = tagFor(ADMIN, "waNumber");
+  assert.match(wa, /type="tel"/, "WhatsApp type tel");
+  assert.match(wa, /enterkeyhint="next"/, "WhatsApp enterkeyhint next");
+  assert.match(wa, /autocomplete="off"/, "WhatsApp autocomplete off");
+});
+
+test("RF-21: el campo de archivos conserva accept image/* y multiple sin capture", () => {
+  const files = tagFor(createForm, "files");
+  assert.match(files, /accept="image\/\*"/);
+  assert.match(files, /\bmultiple\b/);
+  assert.doesNotMatch(files, /\bcapture\b/);
+});
+
+test("RF-21: la barra de acción con Guardar está dentro del formulario", () => {
+  const formEnd = createForm.indexOf("</form>");
+  const bar = createForm.indexOf('class="form-actions"');
+  const save = createForm.indexOf('id="save"');
+  assert.ok(bar > 0, "hay contenedor form-actions");
+  assert.ok(save > bar, "Guardar producto está en la barra de acción");
+  assert.ok(save < formEnd, "la barra está dentro de </form>");
+  assert.ok(createForm.indexOf("Guardar producto", save) < formEnd, "texto Guardar producto dentro del formulario");
+});
+
+test("RF-21: las pestañas usan iconHTML con comentarios de verificación", () => {
+  assert.match(ADMIN, /iconHTML\(TAB_ICONS\[tab\]\)/, "tabsHTML pinta icono con iconHTML");
+  for (const tab of ["resumen", "crear", "inventario", "catalogos", "sitio"]) {
+    const re = new RegExp(`${tab}:\\s*"fi-rr-[a-z0-9-]+",\\s*//[^\\n]*flaticon\\.com/uicons`);
+    assert.match(ADMIN, re, `icono y comentario de verificación para ${tab}`);
+  }
+});
+
+test("RF-21: cada fila de inventario tiene Registrar venta y menú ⋯ con las demás acciones", () => {
+  const row = ADMIN.slice(ADMIN.indexOf("function productRowHTML"), ADMIN.indexOf("function renderInventory"));
+  assert.match(row, /data-sell=/, "botón principal Registrar venta");
+  assert.match(row, /Registrar venta/, "texto Registrar venta");
+  assert.match(row, /<details class="row-menu"/, "menú details");
+  assert.match(row, /⋯/, "símbolo de menú");
+  assert.match(row, /data-edit=/, "Editar en el menú");
+  assert.match(row, /data-undo=/, "Revertir venta en el menú");
+  assert.match(row, /data-del=/, "Borrar en el menú");
+  assert.match(row, /href="#\/producto\//, "Ver en el menú");
+});
+
+test("RF-21: los menús de fila se cierran al elegir una opción y al tocar fuera", () => {
+  assert.match(ADMIN, /function closeRowMenus/, "función de cierre de menús");
+  assert.match(ADMIN, /removeAttribute\("open"\)/, "quita el atributo open");
+  assert.match(ADMIN, /document\.addEventListener\("click"/, "listener de clic fuera");
+});
+
+test("RF-21: CSS móvil con pestañas fijas, barra de guardar, tarjetas, resumen 2 columnas y Sitio en una columna", () => {
+  assert.match(mobileCss, /\.admin-tabs\{[^}]*position:fixed/, "pestañas fijas abajo");
+  assert.match(mobileCss, /\.admin-tabs\{[^}]*bottom:0/, "pestañas al fondo");
+  assert.match(mobileCss, /\.admin-tabs\{[^}]*safe-area-inset-bottom/, "pestañas respetan safe area");
+  assert.match(mobileCss, /\.admin-tab\{[^}]*flex-direction:column/, "pestaña con icono y etiqueta");
+  assert.match(mobileCss, /\.form-actions\{[^}]*position:fixed/, "barra de acción fija");
+  assert.match(mobileCss, /\.form-actions\{[^}]*safe-area-inset-bottom/, "barra de acción respeta safe area");
+  assert.match(mobileCss, /\.admin-panel\{[^}]*padding-bottom/, "espacio inferior para no tapar contenido");
+  assert.match(mobileCss, /\.arow\{[^}]*border-radius/, "filas de inventario como tarjetas");
+  assert.match(mobileCss, /\.summary\{[^}]*repeat\(2,/, "resumen en 2 columnas");
+  assert.match(mobileCss, /\.color-grid\{[^}]*grid-template-columns:1fr/, "colores en una columna");
+  assert.match(mobileCss, /#pf[^{]*\{[^}]*font-size:16px/, "campos del formulario a 16 px");
+  assert.match(mobileCss, /#pf[^{]*\{[^}]*min-height:44px/, "campos del formulario de 44 px");
+});

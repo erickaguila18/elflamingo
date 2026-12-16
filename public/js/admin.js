@@ -43,6 +43,13 @@ function siteStorage() {
 const INVENTORY_PAGE = 15;
 
 const TAB_LABELS = { resumen: "Resumen", crear: "Crear", inventario: "Inventario", catalogos: "Catálogos", sitio: "Sitio" };
+const TAB_ICONS = {
+  resumen: "fi-rr-dashboard", // verificar en flaticon.com/uicons
+  crear: "fi-rr-plus", // verificar en flaticon.com/uicons
+  inventario: "fi-rr-box", // verificar en flaticon.com/uicons
+  catalogos: "fi-rr-apps", // verificar en flaticon.com/uicons
+  sitio: "fi-rr-settings", // verificar en flaticon.com/uicons
+};
 
 function loginHTML() {
   return `<form class="box login-box" id="login"><h2>Entrar al panel</h2>
@@ -58,7 +65,7 @@ function panel(tab, activeTab, content) {
 function tabsHTML(activeTab) {
   return `<div class="admin-tabs" role="tablist" aria-label="Secciones del panel">${ADMIN_TABS.map((tab) => {
     const selected = tab === activeTab;
-    return `<button type="button" class="admin-tab${selected ? " active" : ""}" role="tab" id="tab-${tab}" data-admin-tab="${tab}" aria-selected="${selected}" aria-controls="panel-${tab}" tabindex="${selected ? "0" : "-1"}">${h(TAB_LABELS[tab])}</button>`;
+    return `<button type="button" class="admin-tab${selected ? " active" : ""}" role="tab" id="tab-${tab}" data-admin-tab="${tab}" aria-selected="${selected}" aria-controls="panel-${tab}" tabindex="${selected ? "0" : "-1"}">${iconHTML(TAB_ICONS[tab])}<span>${h(TAB_LABELS[tab])}</span></button>`;
   }).join("")}</div>`;
 }
 
@@ -438,14 +445,37 @@ function filteredInventory(list) {
   });
 }
 
+/* RF-21: cierra los menús de fila abiertos (al elegir una acción o tocar fuera). */
+function closeRowMenus(except = null) {
+  document.querySelectorAll("details.row-menu[open]").forEach((menu) => {
+    if (menu !== except) menu.removeAttribute("open");
+  });
+}
+
+let rowMenuOutsideBound = false;
+function bindRowMenuOutside() {
+  if (rowMenuOutsideBound) return;
+  rowMenuOutsideBound = true;
+  document.addEventListener("click", (e) => {
+    document.querySelectorAll("details.row-menu[open]").forEach((menu) => {
+      if (menu.contains(e.target) && !e.target.closest(".row-menu-list a, .row-menu-list button")) return;
+      menu.removeAttribute("open");
+    });
+  });
+}
+
 function productRowHTML(p, catalogs, priv) {
   const catalogId = catalogOf(p);
   const catalogName = catalogs.find((c) => c.id === catalogId)?.name ?? catalogId;
   const { stock, sold } = resolveStock(p, priv?.[p.id]);
-  const sellBtn = `<button class="btn ghost" data-sell="${h(p.id)}"${stock === 0 ? " disabled" : ""}>${iconHTML("fi-rr-shopping-cart")}Registrar venta</button>`;
-  const undoBtn = `<button class="btn ghost" data-undo="${h(p.id)}"${sold === 0 ? " disabled" : ""}>${iconHTML("fi-rr-undo")}Revertir venta</button>`;
+  const viewBtn = `<a class="btn ghost" href="#/producto/${encodeURIComponent(p.id)}">Ver</a>`;
+  const editBtn = `<button type="button" class="btn ghost" data-edit="${h(p.id)}">${iconHTML("fi-rr-edit")}Editar</button>`;
+  const sellBtn = `<button type="button" class="btn ghost" data-sell="${h(p.id)}"${stock === 0 ? " disabled" : ""}>${iconHTML("fi-rr-shopping-cart")}Registrar venta</button>`;
+  const undoBtn = `<button type="button" class="btn ghost" data-undo="${h(p.id)}"${sold === 0 ? " disabled" : ""}>${iconHTML("fi-rr-undo")}Revertir venta</button>`;
+  const delBtn = `<button type="button" class="btn danger" data-del="${h(p.id)}">${iconHTML("fi-rr-trash")}Borrar</button>`;
   return `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${formatPrice(p.price, APP)} · ${h(catalogName)} · Existencias: ${h(String(stock))} · Vendidas: ${h(String(sold))}</small></div>
-      <a class="btn ghost" href="#/producto/${p.id}">Ver</a><button class="btn ghost" data-edit="${h(p.id)}">${iconHTML("fi-rr-edit")}Editar</button>${sellBtn}${undoBtn}<button class="btn danger" data-del="${h(p.id)}">${iconHTML("fi-rr-trash")}Borrar</button></div>`;
+      <div class="arow-desktop">${viewBtn}${editBtn}${sellBtn}${undoBtn}${delBtn}</div>
+      <div class="arow-mobile">${sellBtn}<details class="row-menu"><summary class="btn ghost row-menu-toggle" aria-label="Más acciones">⋯</summary><div class="row-menu-list">${viewBtn}${editBtn}${undoBtn}${delBtn}</div></details></div></div>`;
 }
 
 function renderInventory(list, catalogs, priv) {
@@ -507,6 +537,7 @@ function bindInventory(list, catalogs, priv) {
     renderInventory(list, catalogs, priv);
   });
   container?.addEventListener("click", async (e) => {
+    if (e.target.closest("details.row-menu a, details.row-menu button")) closeRowMenus();
     const editBtn = e.target.closest("[data-edit]");
     if (editBtn) { await editProduct(editBtn.dataset.edit, priv); return; }
     const sellBtn = e.target.closest("[data-sell]");
@@ -572,6 +603,7 @@ function bindAdmin(catalogs, list, priv) {
   currentCtx.app.querySelectorAll("[data-create-in]").forEach((b) => b.addEventListener("click", () => startNewProduct(b.dataset.createIn)));
   currentCtx.app.querySelectorAll("[data-edit-catalog]").forEach((b) => b.addEventListener("click", () => editCatalog(b.dataset.editCatalog, catalogs)));
   bindTabs();
+  bindRowMenuOutside();
   bindInventory(list, catalogs, priv);
   bindSiteSettings();
 }
@@ -635,7 +667,7 @@ export async function showAdmin(ctx) {
   const contactCard = `<section class="contact-card" id="contactCard" aria-label="Contacto de WhatsApp">
       <h3>Contacto de WhatsApp</h3>
       <label for="waNumber">Número de WhatsApp</label>
-      <input type="text" id="waNumber" inputmode="tel" autocomplete="off" value="${h(currentWa)}" placeholder="código de país + número, sin + ni espacios. Ej. 52XXXXXXXXXX">
+      <input type="tel" id="waNumber" inputmode="tel" enterkeyhint="next" autocomplete="off" value="${h(currentWa)}" placeholder="código de país + número, sin + ni espacios. Ej. 52XXXXXXXXXX">
       <p class="err" id="waErr" role="alert"></p>
       <p class="contact-actions"><button type="button" class="btn" id="waSave">Guardar</button></p>
     </section>`;
@@ -736,21 +768,22 @@ export async function showAdmin(ctx) {
       <p class="catalog-form-actions"><button type="button" class="btn" id="orphanAssign"${!orphans.length || !firstCatalog ? " disabled" : ""}>Asignarles ${h(firstCatalog?.name ?? "")}</button></p>
       <p class="err" id="orphanErr" role="alert"></p>
     </section>`;
+  // RF-21: orden de DOM = orden visual; sin order de CSS.
   const createForm = `${createButtons}
     <form class="box" id="pf" novalidate>
       <h3 id="ft">Nuevo producto</h3>
-      <label for="name">Nombre</label><input id="name" maxlength="80"><div class="err" data-e="name"></div>
-      <label for="description">Descripción</label><textarea id="description" rows="4" maxlength="2000"></textarea><div class="err" data-e="description"></div>
-      <div class="row"><div><label for="price">Precio al público (${APP.currency})</label><input id="price" inputmode="decimal"><div class="err" data-e="price"></div></div>
-      <div><label for="cost">Precio de inversión</label><input id="cost" inputmode="decimal"><div class="err" data-e="cost"></div></div></div>
+      <label for="files">Fotografías (1 a ${MAX_PHOTOS})</label><div class="slots" id="slots"></div>
+      <input type="file" id="files" accept="image/*" multiple><div class="err" data-e="photos"></div>
+      <label for="name">Nombre</label><input id="name" maxlength="80" enterkeyhint="next" autocomplete="off"><div class="err" data-e="name"></div>
+      <label for="catalogId">Catálogo</label><select id="catalogId" enterkeyhint="next" autocomplete="off">${catalogOptions}</select><div class="err" data-e="catalogId"></div>
+      <div class="row"><div><label for="price">Precio al público (${APP.currency})</label><input id="price" inputmode="decimal" enterkeyhint="next" autocomplete="off"><div class="err" data-e="price"></div></div>
+      <div><label for="cost">Precio de inversión</label><input id="cost" inputmode="decimal" enterkeyhint="next" autocomplete="off"><div class="err" data-e="cost"></div></div></div>
       <p id="mg" class="msg" style="padding:.3rem;text-align:left"></p>
-      <label for="stock">Existencias</label><input id="stock" type="number" min="0" step="1" inputmode="numeric" value="1">
+      <label for="stock">Existencias</label><input id="stock" type="number" min="0" step="1" inputmode="numeric" enterkeyhint="next" autocomplete="off" value="1">
       <div class="err" data-e="stock"></div>
       <p id="stockPreview" class="msg" style="padding:.3rem;text-align:left"></p>
-      <label for="catalogId">Catálogo</label><select id="catalogId">${catalogOptions}</select><div class="err" data-e="catalogId"></div>
-      <label>Fotografías (1 a ${MAX_PHOTOS})</label><div class="slots" id="slots"></div>
-      <input type="file" id="files" accept="image/*" multiple><div class="err" data-e="photos"></div>
-      <p style="display:flex;gap:.6rem"><button class="btn" id="save">Guardar producto</button><button type="button" class="btn ghost" id="btnClear">Limpiar</button></p>
+      <label for="description">Descripción</label><textarea id="description" rows="4" maxlength="2000" enterkeyhint="next" autocomplete="off"></textarea><div class="err" data-e="description"></div>
+      <p class="form-actions" style="display:flex;gap:.6rem"><button class="btn" id="save">Guardar producto</button><button type="button" class="btn ghost" id="btnClear">Limpiar</button></p>
     </form>`;
   const inventoryPanel = `<div class="panel inventory-panel">
       <h3>Productos (${list.length})</h3>
