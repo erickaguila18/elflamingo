@@ -7,7 +7,7 @@
   "scripts": {
     "start": "python3 server.py",
     "test": "node --test --experimental-test-module-mocks",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-elflamingo \"node --test tests/rules/\""
+    "test:rules": "firebase emulators:exec --only firestore --project demo-elflamingo \"node --test tests/rules/*.test.js\""
   },
   "engines": {
     "node": ">=20"

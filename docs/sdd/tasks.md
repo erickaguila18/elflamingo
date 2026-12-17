@@ -104,6 +104,12 @@
 - [x] T105 `views.js`: `catalogSummaryHTML(result, shares)` con pruebas en `tests/views.test.js` (RF-23)
 - [x] T106 `admin.js` + `styles.css`: resumen por catálogo en la pestaña Resumen y estilos responsive (RF-23)
 - [x] T107 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-23)
+- [x] T108 RF-24 «Alertas modales» en spec y plan (éxito al guardar, advertencia de datos/fotos, peligro Firebase, confirmaciones, accesibilidad y móvil; toasts pequeños se conservan)
+- [x] T109 Módulo `alert-model.js` con pruebas en `tests/alert-model.test.js` (`ALERT_TYPES`, `normalizeAlert`, `FIELD_LABELS`, `describeProductErrors`, `firstInvalidFieldId`; cada función y rama) (RF-24)
+- [x] T110 `alerts.js` (DOM): `<dialog id="alertDialog">` estilo Bootstrap con plantilla e ids literales, `showAlert`/`confirmAction`, cola, foco, cierre con Esc/×/fondo y respaldo sin `showModal` (RF-24)
+- [x] T111 `styles.css`: variantes por tipo (`--ok`, `--bad`, `--warn` claro/oscuro, `--blue`), backdrop difuminado, animación con `prefers-reduced-motion` y botones a ancho completo pegados abajo en móvil (RF-24)
+- [x] T112 `admin.js`: integrar alertas en guardar, fotos rechazadas, borrado, registrar/revertir venta y asignación de catálogo; errores en línea se mantienen y Guardar vuelve a su estado normal tras guardar (RF-24)
+- [x] T113 Ejecutar `npm test` completo, incluido `tests/ids.test.js`, y revisar archivos cambiados sin hacer commit (RF-24)
 
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 
