@@ -8,7 +8,7 @@
 - [x] T07 CI de pruebas y workflow de GitHub Pages
 - [x] T08 Configurar en consola: Auth email/contraseña, crear Firestore, pegar UID en reglas (ver README)
 - [x] T09 Prueba manual extremo a extremo con datos reales
-- [ ] T10 Pruebas de reglas con Firebase Emulator (opcional) (se hará con las pruebas de reglas con emulador)
+- [x] T10 Pruebas de reglas con Firebase Emulator (opcional) (hecho con el emulador, ver ADR)
 - [x] T11 Número de WhatsApp en `config.js` (RF-08) (reemplazada por RF-11: el número se configura desde el panel)
 - [x] T12 Corregir reset del formulario admin
 - [x] T13 Mensajes de error precisos
@@ -95,6 +95,15 @@
 - [x] T96 `images.js`: intentos puros de compresión (0.72, 0.55, 0.4 y reducción a 720 px) y `compressImage` con rechazo de original >20 MB, error reconocible de formato incompatible y límite 700 KB; pruebas en `tests/images.test.js` (RF-22)
 - [x] T97 `admin.js`: estado «Procesando fotos…» con Guardar deshabilitado, errores por foto en `[data-e="photos"]`, botón «Hacer portada» que reordena las fotos y `validatePhotos` antes de guardar; pruebas en `tests/admin.test.js` (RF-22)
 - [x] T98 Ejecutar `npm test` completo, incluido `tests/ids.test.js`, y revisar archivos cambiados sin hacer commit (RF-22)
+- [x] T99 devDependencies fijas (`@firebase/rules-unit-testing`, `firebase-tools`), script `test:rules`, sección `emulators.firestore` en `firebase.json`, `.firebase/` y `firestore-debug.log` en `.gitignore`, y ADR 0010 (T10)
+- [x] T100 Pruebas de reglas con el emulador en `tests/rules/firestore.rules.test.js`: visitante sin sesión, usuario autenticado no admin, admin, colección desconocida y listado de `products_private` (RF-06, T10)
+- [x] T101 Sección «Pruebas de reglas» en README (requisito de Java, `npm run test:rules` y que `npm test` no las ejecuta) (T10)
+- [x] T102 Workflow `rules.yml` en `.github/workflows` con Node 22, Java 21 (temurin) y `npm run test:rules` en push y pull_request (T10)
+- [x] T103 RF-23 «Resumen por catálogo» en spec y plan (sección «Por catálogo» debajo de las tarjetas globales, barra de distribución, tarjetas por catálogo, criterios A/B) (RF-23)
+- [x] T104 `stats.js`: `summarizeByCatalog(products, priv, catalogs)` e `investmentShares(rows)` con pruebas en `tests/stats.test.js` (RF-23)
+- [x] T105 `views.js`: `catalogSummaryHTML(result, shares)` con pruebas en `tests/views.test.js` (RF-23)
+- [x] T106 `admin.js` + `styles.css`: resumen por catálogo en la pestaña Resumen y estilos responsive (RF-23)
+- [x] T107 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-23)
 
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML, loadMoreHTML, drawerHTML } from "../public/js/views.js";
-import { summarize } from "../public/js/stats.js";
+import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML, loadMoreHTML, drawerHTML, catalogSummaryHTML } from "../public/js/views.js";
+import { summarize, summarizeByCatalog, investmentShares } from "../public/js/stats.js";
+import { resolveCatalogs } from "../public/js/catalogs.js";
 import { formatPrice, escapeHtml } from "../public/js/format.js";
 import { APP } from "../public/js/config.js";
 import { DEFAULT_FILTERS } from "../public/js/filters.js";
@@ -514,6 +515,94 @@ test("drawerHTML pinta las redes sociales con socialsHTML y descarta enlaces pel
   assert.ok(html.includes('href="https://www.instagram.com/mitienda"'), "enlace válido");
   assert.ok(html.includes('aria-label="Instagram"'), "aria-label de la red");
   assert.ok(!html.includes("javascript:"), "sin enlaces peligrosos");
+});
+
+/* ---------- resumen por catálogo (RF-23) ---------- */
+
+const CATALOGS23 = resolveCatalogs([]);
+const PRODS23 = [
+  { id: "a", price: 550, availability: "disponible", catalogId: "juguetes" },
+  { id: "b", price: 5050, availability: "disponible", catalogId: "herramientas" },
+];
+const PRIV23 = { a: { cost: 500, stock: 2, sold: 0 }, b: { cost: 5000, stock: 2, sold: 0 } };
+const byCatalogAB = () => summarizeByCatalog(PRODS23, PRIV23, CATALOGS23);
+
+test("catalogSummaryHTML ejemplo A y B: título, barra con leyenda, tarjetas y porcentajes", () => {
+  const result = byCatalogAB();
+  const html = catalogSummaryHTML(result, investmentShares(result.rows));
+  assert.ok(html.includes("Por catálogo"), "título de la sección");
+  assert.ok(html.includes("Juguetes"), "tarjeta/leyenda Juguetes");
+  assert.ok(html.includes("Herramientas"), "tarjeta/leyenda Herramientas");
+  assert.ok(html.includes(money(1000)), `inversión Juguetes ${money(1000)}`);
+  assert.ok(html.includes(money(10000)), `inversión Herramientas ${money(10000)}`);
+  assert.ok(html.includes("Ganancia esperada"), "etiqueta de ganancia esperada");
+  assert.ok(html.includes(money(100)), `ganancia esperada ${money(100)} en ambas tarjetas`);
+  assert.ok(html.includes("Margen: 9.1%"), "margen Juguetes 9,1%");
+  assert.ok(html.includes("Margen: 1%"), "margen Herramientas 1%");
+  assert.ok(html.includes("9.1%"), "distribución 9,1%");
+  assert.ok(html.includes("90.9%"), "distribución 90,9%");
+  assert.ok(html.includes("2 piezas en existencia · 0 vendidas"), "piezas por catálogo");
+  assert.match(html, /role="img"[^>]*aria-label="[^"]*9\.1%[^"]*90\.9%/, "barra de distribución role=img con resumen en aria-label");
+  assert.ok(html.includes("catalog-progress"), "barra de avance de la ganancia realizada");
+});
+
+test("catalogSummaryHTML sin productos muestra el mensaje", () => {
+  const html = catalogSummaryHTML(summarizeByCatalog([], {}, CATALOGS23), []);
+  assert.ok(html.includes("Aún no hay productos para resumir."), "mensaje de vacío");
+});
+
+test("catalogSummaryHTML escapa nombres e iconos dinámicos", () => {
+  const evil = '<script>alert(1)</script>';
+  const result = {
+    rows: [{
+      catalog: { id: "x", name: evil, icon: 'x" onclick="alert(1)' },
+      stats: summarize([A], { a: { cost: 60, stock: 1, sold: 0 } }),
+    }],
+    total: null,
+  };
+  const html = catalogSummaryHTML(result, [{ id: "x", name: evil, percent: 100 }]);
+  assert.ok(!html.includes("<script>"), "sin script sin escapar");
+  assert.ok(!html.includes("onclick"), "el icono inválido no inyecta atributos");
+  assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "nombre escapado");
+  assert.ok(html.includes('<i class="fi fi-rr-box" aria-hidden="true"></i>'), "icono inválido → fi-rr-box");
+});
+
+test("catalogSummaryHTML omite el catálogo sin productos", () => {
+  const result = byCatalogAB();
+  const html = catalogSummaryHTML(result, investmentShares(result.rows));
+  assert.ok(!html.includes("Perfumes"), "perfumes no tiene productos y no se muestra");
+});
+
+test("catalogSummaryHTML indica los productos sin costo de la tarjeta", () => {
+  const sinCosto = { id: "s", price: 999, availability: "disponible", catalogId: "juguetes" };
+  const result = summarizeByCatalog([PRODS23[0], sinCosto], { a: PRIV23.a, s: { stock: 1, sold: 0 } }, CATALOGS23);
+  const html = catalogSummaryHTML(result, investmentShares(result.rows));
+  assert.ok(html.includes("sin costo registrado"), "nota de sin costo");
+  assert.ok(html.includes(money(1000)), "la inversión no incluye el producto sin costo");
+});
+
+test("catalogSummaryHTML limita los porcentajes fuera de rango entre 0 y 100", () => {
+  const fakeStats = {
+    investment: 100, profit: 100, marginPct: 50,
+    realizedProfit: 500, pendingProfit: -400, // esperada 100 → avance 500% crudo
+    stockUnits: 1, soldUnits: 0, withoutCost: 0,
+  };
+  const result = {
+    rows: [
+      { catalog: { id: "x", name: "Equis", icon: "fi-rr-box" }, stats: fakeStats },
+      { catalog: { id: "y", name: "Ygriega", icon: "fi-rr-box" }, stats: fakeStats },
+    ],
+    total: null,
+  };
+  const html = catalogSummaryHTML(result, [
+    { id: "x", name: "Equis", percent: 150 },
+    { id: "y", name: "Ygriega", percent: -20 },
+  ]);
+  assert.ok(html.includes("width:100%"), "150% se limita a 100%");
+  assert.ok(html.includes("width:0%"), "-20% se limita a 0%");
+  assert.ok(!html.includes("width:150%"), "sin ancho 150%");
+  assert.ok(!html.includes("width:-20%"), "sin ancho negativo");
+  assert.ok(!html.includes("150%"), "sin porcentaje 150% visible");
 });
 
 test("drawerHTML escapa los textos dinámicos", () => {

@@ -96,6 +96,21 @@ Ejecuta las pruebas unitarias con `node --test` (sin dependencias). La lógica p
 
 > **Excepción documentada**: `tests/store.test.js` usa `mock.module` con `--experimental-test-module-mocks` (definido en el script `npm test`). No agregar otros usos; está pendiente migrar esas pruebas al emulador de Firebase o a inyección de dependencias. Lo que dependa de Firebase debe probarse con el emulador y la lógica pura en módulos sin Firebase.
 
+### Pruebas de reglas
+
+Las reglas de `firestore.rules` se prueban con el **emulador de Firestore** en `tests/rules/`, comprobando que el visitante solo lee el catálogo público, que un usuario autenticado que no es admin no puede escribir ni tocar `products_private`, y que el admin sí puede leer y escribir todo. Las pruebas sustituyen en memoria el marcador `PEGA_AQUI_EL_UID_DEL_ADMIN` por `admin-test-uid`; **no modifican** el archivo de reglas.
+
+```bash
+npm run test:rules
+```
+
+Requisitos:
+
+- **Java** instalado (versión 21 o compatible), necesario para el emulador de Firestore.
+- Dependencias de desarrollo instaladas (`npm ci` o `npm install`): `@firebase/rules-unit-testing` y `firebase-tools` viven en `devDependencies`; la app publicada no las usa.
+
+`npm test` **no** ejecuta estas pruebas: solo corre las pruebas unitarias y no necesita Java ni el emulador. El workflow `rules.yml` ejecuta `npm run test:rules` en cada push y pull request (ver ADR 0010).
+
 ## 8. Git: ramas y publicación
 
 Flujo de trabajo:

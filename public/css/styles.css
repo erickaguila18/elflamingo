@@ -339,6 +339,36 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);outline-of
 .summary-sub{margin:.35rem 0 0;font-size:.82rem;color:var(--mute)}
 .summary-warn,.summary-note{grid-column:1/-1;margin:0;font-size:.8rem;color:var(--mute)}
 
+/* ---------- Resumen por catálogo (RF-23) ---------- */
+.catalog-summary{margin:0 0 1.5rem;font-variant-numeric:tabular-nums}
+.catalog-summary-title{margin:0 0 .8rem;font-size:1.05rem;font-weight:800;color:var(--ink)}
+.investment-distribution{margin:0 0 1rem}
+.investment-bar{display:flex;height:18px;border-radius:999px;overflow:hidden;background:var(--surface);border:1px solid var(--line)}
+.investment-segment{height:100%;min-width:0}
+.investment-segment.seg-1,.investment-dot.seg-1{background:var(--blue)}
+.investment-segment.seg-2,.investment-dot.seg-2{background:var(--green)}
+.investment-segment.seg-3,.investment-dot.seg-3{background:var(--bad)}
+.investment-segment.seg-4,.investment-dot.seg-4{background:var(--navy)}
+.investment-segment.seg-5,.investment-dot.seg-5{background:var(--mute)}
+.investment-legend{display:flex;flex-wrap:wrap;gap:.35rem 1rem;margin:.55rem 0 0;padding:0;list-style:none;font-size:.85rem;color:var(--ink)}
+.investment-legend li{display:inline-flex;align-items:center;gap:.35rem}
+.investment-dot{display:inline-block;width:.7rem;height:.7rem;border-radius:50%;flex:none}
+.catalog-summary-grid{display:grid;grid-template-columns:1fr;gap:1rem}
+@media(min-width:761px){.catalog-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1100px){.catalog-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.catalog-summary-card{background:var(--surface);border:0;border-radius:20px;padding:1.15rem 1.2rem;min-width:0;box-shadow:var(--shadow);color:var(--ink)}
+.catalog-summary-card.p1{background:var(--p1)}
+.catalog-summary-card.p2{background:var(--p2)}
+.catalog-summary-card.p3{background:var(--p3)}
+.catalog-summary-card.p4{background:var(--p4)}
+.catalog-summary-card.p5{background:var(--p5)}
+.catalog-summary-name{display:flex;align-items:center;gap:.45rem;margin:0 0 .7rem;font-size:1rem;font-weight:800;color:var(--ink);overflow-wrap:anywhere}
+.catalog-summary-row{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;margin:.3rem 0;color:var(--mute)}
+.catalog-summary-row strong{color:var(--ink);font-weight:800;text-align:right;overflow-wrap:anywhere}
+.catalog-progress{height:8px;border-radius:999px;background:var(--surface);border:1px solid var(--line);overflow:hidden;margin:.6rem 0 .35rem}
+.catalog-progress-fill{display:block;height:100%;background:var(--ok);border-radius:999px}
+.catalog-summary-warn{margin:.5rem 0 0;font-size:.8rem;color:var(--mute)}
+
 /* ---------- Pestañas del panel admin (RF-16) ---------- */
 .admin-head{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin:0 0 .6rem}
 .admin-head h2{margin:0;font-weight:800}
