@@ -1,8 +1,8 @@
 import { auth, authM } from "./firebase.js";
 import * as store from "./store.js";
 import { parseRoute, ADMIN_TABS } from "./router.js";
-import { summaryHTML, socialsHTML } from "./views.js";
-import { summarize } from "./stats.js";
+import { summaryHTML, socialsHTML, catalogSummaryHTML } from "./views.js";
+import { summarize, summarizeByCatalog, investmentShares } from "./stats.js";
 import { escapeHtml as h, formatPrice, availabilityLabel } from "./format.js";
 import { APP } from "./config.js";
 import { validateProduct, validatePhotos, parsePrice, margin, MAX_PHOTOS, MAX_PHOTO_BYTES, MAX_ORIGINAL_BYTES } from "./validation.js";
@@ -860,9 +860,13 @@ export async function showAdmin(ctx) {
 
   const route = parseRoute(location.hash);
   const activeTab = route.name === "admin" ? route.tab : "resumen";
+  // RF-23: resumen por catálogo con la lista que ya usa el panel
+  // (ctx.loadCatalogs() aplica resolveCatalogs); se recalcula en cada
+  // recarga del panel tras guardar, borrar o vender (showAdmin).
+  const byCatalog = summarizeByCatalog(list, priv, catalogs);
   $app.innerHTML = `<div class="admin-head"><h2>Panel</h2><button class="btn ghost" id="out">Salir</button></div>
     ${tabsHTML(activeTab)}
-    ${panel("resumen", activeTab, summaryHTML(summarize(list, priv)))}
+    ${panel("resumen", activeTab, summaryHTML(summarize(list, priv)) + catalogSummaryHTML(byCatalog, investmentShares(byCatalog.rows)))}
     ${panel("crear", activeTab, createForm)}
     ${panel("inventario", activeTab, inventoryPanel)}
     ${panel("catalogos", activeTab, catalogCard + orphanCard)}

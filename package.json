@@ -6,7 +6,14 @@
   "description": "Catálogo de consulta (SPA) con Firebase Firestore",
   "scripts": {
     "start": "python3 server.py",
-    "test": "node --test --experimental-test-module-mocks"
+    "test": "node --test --experimental-test-module-mocks",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-elflamingo \"node --test tests/rules/\""
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "5.0.2",
+    "firebase-tools": "16.0.0"
+  }
 }

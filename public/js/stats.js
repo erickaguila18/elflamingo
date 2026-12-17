@@ -11,6 +11,7 @@
  */
 
 import { availabilityFor, resolveStock } from "./stock.js";
+import { catalogOf, normalizeIcon, DEFAULT_CATALOGS } from "./catalogs.js";
 
 const isValidNumber = (n) => typeof n === "number" && Number.isFinite(n);
 
@@ -104,4 +105,59 @@ export function summarize(products, priv = {}) {
   }
 
   return summary;
+}
+
+/* RF-23: resumen agrupado por catálogo. Agrupa con catalogOf (sin catalogId →
+ * "juguetes"), llama a summarize por grupo y devuelve
+ * { rows: [{ catalog: {id, name, icon}, stats }], total }, donde total es
+ * summarize de todos los productos. rows sigue el orden de `catalogs` y deja
+ * los catalogId desconocidos al final («Otros»), usando ese id como nombre;
+ * omite los grupos sin productos. */
+export function summarizeByCatalog(products, priv = {}, catalogs = DEFAULT_CATALOGS) {
+  const list = Array.isArray(products) ? products : [];
+  const catalogList = Array.isArray(catalogs) ? catalogs : [];
+
+  const byId = new Map();
+  const knownOrder = [];
+  for (const c of catalogList) {
+    if (!c || typeof c.id !== "string" || c.id.trim() === "") continue;
+    const id = c.id.trim();
+    if (byId.has(id)) continue;
+    const name = typeof c.name === "string" && c.name.trim() !== "" ? c.name.trim() : id;
+    byId.set(id, { id, name, icon: normalizeIcon(c.icon), products: [] });
+    knownOrder.push(id);
+  }
+
+  const unknownOrder = [];
+  for (const p of list) {
+    const id = catalogOf(p);
+    if (!byId.has(id)) {
+      byId.set(id, { id, name: id, icon: normalizeIcon(undefined), products: [] });
+      unknownOrder.push(id);
+    }
+    byId.get(id).products.push(p);
+  }
+
+  const rows = [...knownOrder, ...unknownOrder]
+    .map((id) => byId.get(id))
+    .filter((group) => group.products.length > 0)
+    .map((group) => ({
+      catalog: { id: group.id, name: group.name, icon: group.icon },
+      stats: summarize(group.products, priv),
+    }));
+
+  return { rows, total: summarize(list, priv) };
+}
+
+/* RF-23: participación de cada fila en la inversión total, a 1 decimal.
+ * Si la inversión total es 0, el porcentaje de cada fila es 0. */
+export function investmentShares(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const num = (n) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
+  const total = list.reduce((acc, row) => acc + num(row?.stats?.investment), 0);
+  return list.map((row) => ({
+    id: row?.catalog?.id ?? "",
+    name: row?.catalog?.name ?? "",
+    percent: total === 0 ? 0 : round((num(row?.stats?.investment) / total) * 100, 1),
+  }));
 }

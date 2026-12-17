@@ -122,9 +122,16 @@
   - Criterios de aceptación:
     - Una foto que no se pueda dejar bajo 700 KB se rechaza con un mensaje claro y no se guarda nada.
     - La portada elegida es la que se usa para la miniatura.
+- **RF-23 Resumen por catálogo**: en la pestaña Resumen, debajo de las tarjetas globales, el admin ve una sección «Por catálogo» con una barra de distribución de la inversión (un segmento por catálogo, con leyenda y porcentaje) y una tarjeta por catálogo que tenga productos, con icono y nombre, Inversión, Ganancia esperada (ganancia realizada más ganancia por realizar), Margen %, una barra de avance de la ganancia realizada sobre la esperada, y «N piezas en existencia · K vendidas».
+  - Los catálogos sin productos no se muestran.
+  - Los productos sin `catalogId` cuentan en el catálogo «juguetes»; los productos con un `catalogId` que no existe en la lista se agrupan al final (sección «Otros»), usando ese `id` como nombre.
+  - Si un catálogo tiene productos sin costo válido, su tarjeta lo indica y esos productos no entran en sus importes.
+  - La lógica pura vive en `stats.js` (`summarizeByCatalog` agrupa con `catalogOf` de `catalogs.js`, llama a `summarize` por grupo y devuelve `{ rows: [{ catalog: {id, name, icon}, stats }], total }`, con `total` el resumen de todos los productos, `rows` en el orden de la lista de catálogos con los desconocidos al final y sin grupos vacíos; `investmentShares` devuelve `[{ id, name, percent }]` con porcentaje a 1 decimal, 0 si la inversión total es 0). La presentación vive en `views.js` (`catalogSummaryHTML`); el panel la calcula con la lista de catálogos que ya usa (`resolveCatalogs`, vía `ctx.loadCatalogs()`) y la recalcula al recargar el panel tras guardar, borrar o vender.
+  - Criterios: con el producto A (catálogo juguetes, costo 500, precio 550, stock 2, sold 0) y el B (catálogo herramientas, costo 5000, precio 5050, stock 2, sold 0): Juguetes inversión 1000 y ganancia esperada 100; Herramientas inversión 10000 y ganancia esperada 100; total inversión 11000, ganancia 200, margen 1,8%; la distribución de la inversión es 9,1% y 90,9%; la suma de las inversiones por catálogo es igual a la inversión total.
 
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
+- Dado el conjunto de reglas de `firestore.rules`, cuando se ejecutan `tests/rules/firestore.rules.test.js` con el emulador (`npm run test:rules`), entonces el visitante y un usuario autenticado no admin solo leen el catálogo público y no escriben nada, el admin lee y escribe todas las colecciones, y una colección desconocida niega lectura y escritura a todos; el visitante tampoco puede listar `products_private` con una consulta (RF-06, ADR 0010).
 - Dado el formulario con 0 o 5 fotos, cuando guarda, entonces ve un error y no se escribe nada (RF-04).
 - Dado precio ≤ 0 o nombre < 2 caracteres, entonces se bloquea el guardado con mensaje claro.
 - Dado un nombre con `<script>`, entonces se muestra como texto (sin ejecutarse).
@@ -206,6 +213,7 @@
 - Mientras se procesan fotos, entonces aparece «Procesando fotos…» y «Guardar producto» está deshabilitado (RF-22).
 - Dada una foto que no se puede dejar bajo 700 KB, entonces se rechaza con un mensaje claro y no se guarda nada; cada error de foto se muestra en el campo de fotografías sin detener el resto (RF-22).
 - Dadas varias fotos en el formulario, entonces el admin puede pulsar «Hacer portada» para mover una al primer lugar y la miniatura se genera de esa primera foto; el máximo sigue siendo 4 (RF-22).
+- Dados el producto A (catálogo juguetes, costo 500, precio 550, stock 2, sold 0) y el B (catálogo herramientas, costo 5000, precio 5050, stock 2, sold 0), entonces en la pestaña Resumen, debajo de las tarjetas globales, la sección «Por catálogo» muestra Juguetes inversión 1000 y ganancia esperada 100, Herramientas inversión 10000 y ganancia esperada 100, total inversión 11000, ganancia 200 y margen 1,8%, distribución de la inversión 9,1% y 90,9%, y la suma de las inversiones por catálogo es igual a la inversión total (RF-23).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins.

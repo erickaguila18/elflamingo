@@ -259,3 +259,86 @@ export function summaryHTML(s) {
     <p class="summary-note">Importes calculados con existencias y piezas vendidas</p>
   </section>`;
 }
+
+/* Resumen por catálogo (RF-23): `result` es summarizeByCatalog() y `shares`
+ * es investmentShares(result.rows) (opcional: se deriva si falta).
+ * - Barra de distribución de la inversión con leyenda y role="img".
+ * - Una tarjeta por catálogo con productos: icono y nombre, Inversión,
+ *   Ganancia esperada (realizada + por realizar), Margen %, barra de avance
+ *   de la ganancia realizada sobre la esperada y piezas en existencia/vendidas.
+ * - Los anchos (y porcentajes mostrados) se limitan entre 0 y 100.
+ * - Todo texto dinámico por escapeHtml; importes con formatPrice + APP. */
+export function catalogSummaryHTML(result, shares) {
+  const num = (n) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
+  const clampPct = (n) => {
+    const v = num(n);
+    return Math.min(100, Math.max(0, v));
+  };
+  const pctText = (n) => h(String(clampPct(n)));
+  const rows = Array.isArray(result?.rows) ? result.rows : [];
+
+  if (!rows.length) {
+    return `<section class="catalog-summary" aria-label="Por catálogo">
+    <h3 class="catalog-summary-title">Por catálogo</h3>
+    <p class="msg">Aún no hay productos para resumir.</p>
+  </section>`;
+  }
+
+  // Participación por fila: se busca por id en shares; si falta, por posición;
+  // si shares no viene, se deriva de la inversión de las filas.
+  const given = Array.isArray(shares) ? shares : null;
+  const totalInvestment = rows.reduce((acc, row) => acc + num(row?.stats?.investment), 0);
+  const effectiveShares = rows.map((row, i) => {
+    const id = row?.catalog?.id ?? "";
+    const name = row?.catalog?.name ?? "";
+    const found = given?.find((s) => s?.id === id) ?? given?.[i];
+    if (found) return { id: found.id ?? id, name: found.name ?? name, percent: found.percent };
+    return {
+      id,
+      name,
+      percent: totalInvestment === 0 ? 0 : (num(row?.stats?.investment) / totalInvestment) * 100,
+    };
+  });
+
+  const segClass = (i) => `seg-${(i % 5) + 1}`;
+  const segments = effectiveShares.map((s, i) =>
+    `<span class="investment-segment ${segClass(i)}" style="width:${pctText(s.percent)}%" aria-hidden="true"></span>`
+  ).join("");
+  const ariaLabel = `Distribución de la inversión: ${effectiveShares.map((s) => `${h(String(s.name ?? ""))} ${pctText(s.percent)}%`).join(", ")}`;
+  const legend = effectiveShares.map((s, i) =>
+    `<li><span class="investment-dot ${segClass(i)}" aria-hidden="true"></span>${h(String(s.name ?? ""))} ${pctText(s.percent)}%</li>`
+  ).join("");
+
+  const cards = rows.map((row, i) => {
+    const catalog = row?.catalog ?? {};
+    const s = row?.stats ?? {};
+    const realized = num(s.realizedProfit);
+    const expected = realized + num(s.pendingProfit);
+    const marginPct = s.marginPct ?? null;
+    const hasMargin = marginPct !== null && Number.isFinite(marginPct);
+    const advance = expected > 0 ? clampPct((realized / expected) * 100) : 0;
+    const withoutCost = num(s.withoutCost);
+    const withoutCostNote = withoutCost > 0
+      ? `<p class="catalog-summary-warn">${h(String(withoutCost))} producto(s) sin costo registrado, no incluidos en los importes</p>`
+      : "";
+    return `<article class="catalog-summary-card p${(i % 5) + 1}">
+      <h4 class="catalog-summary-name">${iconHTML(catalog.icon)}${h(String(catalog.name ?? ""))}</h4>
+      <p class="catalog-summary-row"><span>Inversión</span><strong>${h(money(num(s.investment)))}</strong></p>
+      <p class="catalog-summary-row"><span>Ganancia esperada</span><strong>${h(money(expected))}</strong></p>
+      ${hasMargin ? `<p class="summary-sub">Margen: ${h(String(marginPct))}%</p>` : ""}
+      <div class="catalog-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${h(String(Math.round(advance * 10) / 10))}" aria-label="Avance de la ganancia realizada"><span class="catalog-progress-fill" style="width:${pctText(advance)}%"></span></div>
+      <p class="summary-sub">${h(`${num(s.stockUnits)} piezas en existencia · ${num(s.soldUnits)} vendidas`)}</p>
+      ${withoutCostNote}
+    </article>`;
+  }).join("");
+
+  return `<section class="catalog-summary" aria-label="Por catálogo">
+    <h3 class="catalog-summary-title">Por catálogo</h3>
+    <div class="investment-distribution">
+      <div class="investment-bar" role="img" aria-label="${ariaLabel}">${segments}</div>
+      <ul class="investment-legend">${legend}</ul>
+    </div>
+    <div class="catalog-summary-grid">${cards}
+    </div>
+  </section>`;
+}

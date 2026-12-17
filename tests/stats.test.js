@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summarize } from "../public/js/stats.js";
+import { summarize, summarizeByCatalog, investmentShares } from "../public/js/stats.js";
+import { resolveCatalogs } from "../public/js/catalogs.js";
 
 const priv = (entries) => entries;
 
@@ -347,6 +348,100 @@ test("estados sin stock distinto de 'disponible' y 'vendido' van a 'agotado'", (
   assert.equal(r.byAvailability.vendido.count, 0);
   assert.equal(r.realizedProfit, 0);
   assert.equal(r.pendingProfit, 0);
+});
+
+/* ---------- resumen por catálogo (RF-23) ---------- */
+
+const CATALOGS = resolveCatalogs([]); // juguetes, perfumes, herramientas
+const prodA23 = { id: "a", price: 550, availability: "disponible", catalogId: "juguetes" };
+const prodB23 = { id: "b", price: 5050, availability: "disponible", catalogId: "herramientas" };
+const priv23 = {
+  a: { cost: 500, stock: 2, sold: 0 },
+  b: { cost: 5000, stock: 2, sold: 0 },
+};
+
+test("RF-23 ejemplo A y B: importes por catálogo, total y porcentajes 9,1 / 90,9", () => {
+  const r = summarizeByCatalog([prodA23, prodB23], priv23, CATALOGS);
+  // perfumes no tiene productos: se omite; rows sigue el orden de CATALOGS
+  assert.deepEqual(r.rows.map((row) => row.catalog.id), ["juguetes", "herramientas"]);
+
+  const juguetes = r.rows[0];
+  assert.equal(juguetes.catalog.name, "Juguetes");
+  assert.equal(juguetes.stats.investment, 1000); // 500 × 2
+  assert.equal(juguetes.stats.profit, 100); // ganancia esperada: realizada 0 + por realizar 100
+  assert.equal(juguetes.stats.realizedProfit + juguetes.stats.pendingProfit, 100);
+  assert.equal(juguetes.stats.stockUnits, 2);
+  assert.equal(juguetes.stats.soldUnits, 0);
+
+  const herramientas = r.rows[1];
+  assert.equal(herramientas.catalog.name, "Herramientas");
+  assert.equal(herramientas.stats.investment, 10000); // 5000 × 2
+  assert.equal(herramientas.stats.profit, 100);
+  assert.equal(herramientas.stats.realizedProfit + herramientas.stats.pendingProfit, 100);
+
+  assert.equal(r.total.investment, 11000);
+  assert.equal(r.total.profit, 200);
+  assert.equal(r.total.marginPct, 1.8);
+
+  assert.deepEqual(investmentShares(r.rows), [
+    { id: "juguetes", name: "Juguetes", percent: 9.1 },
+    { id: "herramientas", name: "Herramientas", percent: 90.9 },
+  ]);
+});
+
+test("RF-23 la suma de las inversiones por catálogo coincide con la inversión total", () => {
+  const r = summarizeByCatalog([prodA23, prodB23], priv23, CATALOGS);
+  const sum = r.rows.reduce((acc, row) => acc + row.stats.investment, 0);
+  assert.equal(sum, r.total.investment);
+  assert.equal(sum, 11000);
+});
+
+test("RF-23 un producto sin catalogId cuenta en juguetes", () => {
+  const viejo = { id: "v", price: 100, availability: "disponible" }; // sin catalogId
+  const r = summarizeByCatalog([viejo], { v: { cost: 60, stock: 1, sold: 0 } }, CATALOGS);
+  assert.deepEqual(r.rows.map((row) => row.catalog.id), ["juguetes"]);
+  assert.equal(r.rows[0].catalog.name, "Juguetes");
+  assert.equal(r.rows[0].stats.investment, 60);
+});
+
+test("RF-23 un catalogId desconocido queda en «Otros» al final, con el id como nombre", () => {
+  const fantasma = { id: "f", price: 100, availability: "disponible", catalogId: "fantasma" };
+  const r = summarizeByCatalog([fantasma, prodA23], { ...priv23, f: { cost: 40, stock: 1, sold: 0 } }, CATALOGS);
+  assert.deepEqual(r.rows.map((row) => row.catalog.id), ["juguetes", "fantasma"], "el desconocido va al final");
+  const otros = r.rows.at(-1);
+  assert.deepEqual(otros.catalog, { id: "fantasma", name: "fantasma", icon: "fi-rr-box" });
+  assert.equal(otros.stats.investment, 40);
+});
+
+test("RF-23 un grupo con producto sin costo: se informa y no entra en los importes", () => {
+  const sinCosto = { id: "s", price: 999, availability: "disponible", catalogId: "juguetes" };
+  const r = summarizeByCatalog([prodA23, sinCosto], { a: priv23.a, s: { stock: 3, sold: 1 } }, CATALOGS);
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.rows[0].stats.totalProducts, 2);
+  assert.equal(r.rows[0].stats.withoutCost, 1);
+  assert.equal(r.rows[0].stats.investment, 1000, "sin costo no suma inversión");
+  assert.equal(r.rows[0].stats.stockUnits, 5, "pero sí sus piezas");
+  assert.equal(r.total.withoutCost, 1);
+});
+
+test("RF-23 catálogo vacío: no aparece en rows", () => {
+  const r = summarizeByCatalog([prodA23], priv23, CATALOGS);
+  assert.deepEqual(r.rows.map((row) => row.catalog.id), ["juguetes"]);
+});
+
+test("RF-23 lista vacía: rows vacío, total en ceros y sin shares", () => {
+  const r = summarizeByCatalog([], {}, CATALOGS);
+  assert.deepEqual(r.rows, []);
+  assert.equal(r.total.totalProducts, 0);
+  assert.equal(r.total.investment, 0);
+  assert.equal(r.total.marginPct, null);
+  assert.deepEqual(investmentShares(r.rows), []);
+});
+
+test("RF-23 investmentShares con inversión total 0 devuelve percent 0", () => {
+  const sinCosto = { id: "s", price: 100, availability: "disponible", catalogId: "juguetes" };
+  const r = summarizeByCatalog([sinCosto], { s: { stock: 2, sold: 0 } }, CATALOGS);
+  assert.deepEqual(investmentShares(r.rows), [{ id: "juguetes", name: "Juguetes", percent: 0 }]);
 });
 
 test("compatibilidad: un mapa { id: cost } se interpreta con legacyStock", () => {
