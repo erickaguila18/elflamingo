@@ -13,6 +13,8 @@ import { normalizeWhatsapp, resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOG_ID, catalogOf, slugify, uniqueSlug, normalizeIcon, validateCatalog } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
 import { availabilityFor, normalizeStock, resolveStock } from "./stock.js";
+import { showAlert, confirmAction } from "./alerts.js";
+import { describeProductErrors, firstInvalidFieldId } from "./alert-model.js";
 import { missingCatalog } from "./paging.js";
 import {
   DEFAULT_SITE,
@@ -571,7 +573,13 @@ function bindInventory(list, catalogs, priv) {
     if (editBtn) { await editProduct(editBtn.dataset.edit, priv); return; }
     const sellBtn = e.target.closest("[data-sell]");
     if (sellBtn) {
-      if (!confirm("¿Registrar una venta de este producto?")) return;
+      const p = list.find((x) => x.id === sellBtn.dataset.sell);
+      if (!(await confirmAction({
+        type: "info",
+        title: "Registrar venta",
+        message: p ? `¿Registrar una venta de «${p.name}»?` : "¿Registrar una venta de este producto?",
+        opener: sellBtn,
+      }))) return;
       try {
         const ok = await store.sellOne(sellBtn.dataset.sell);
         currentCtx.toast(ok ? "Venta registrada" : "No se pudo registrar");
@@ -581,6 +589,13 @@ function bindInventory(list, catalogs, priv) {
     }
     const undoBtn = e.target.closest("[data-undo]");
     if (undoBtn) {
+      const p = list.find((x) => x.id === undoBtn.dataset.undo);
+      if (!(await confirmAction({
+        type: "info",
+        title: "Revertir venta",
+        message: p ? `¿Revertir la última venta de «${p.name}»?` : "¿Revertir la última venta de este producto?",
+        opener: undoBtn,
+      }))) return;
       try {
         const ok = await store.undoOne(undoBtn.dataset.undo);
         currentCtx.toast(ok ? "Venta revertida" : "No se pudo registrar");
@@ -590,7 +605,13 @@ function bindInventory(list, catalogs, priv) {
     }
     const delBtn = e.target.closest("[data-del]");
     if (delBtn) {
-      if (!confirm("¿Borrar este producto? No se puede deshacer.")) return;
+      const p = list.find((x) => x.id === delBtn.dataset.del);
+      if (!(await confirmAction({
+        type: "danger",
+        title: "Borrar producto",
+        message: p ? `¿Borrar «${p.name}»? No se puede deshacer.` : "¿Borrar este producto? No se puede deshacer.",
+        opener: delBtn,
+      }))) return;
       await store.removeProduct(delBtn.dataset.del);
       currentCtx.toast("Producto borrado");
       await showAdmin(currentCtx);
@@ -609,7 +630,12 @@ function bindAdmin(catalogs, list, priv) {
     const target = catalogs[0];
     const ids = missingCatalog(list).map((p) => p.id);
     if (!target || !ids.length) return;
-    if (!confirm(`¿Asignar los productos sin catálogo a ${target.name}?`)) return;
+    if (!(await confirmAction({
+      type: "info",
+      title: "Asignar catálogo",
+      message: `¿Asignar los productos sin catálogo a ${target.name}?`,
+      opener: document.getElementById("orphanAssign"),
+    }))) return;
     const err = document.getElementById("orphanErr");
     try {
       const n = await store.assignCatalog(ids, target.id);
@@ -654,6 +680,15 @@ function bindAdmin(catalogs, list, priv) {
       if (job === photoJob) {
         setPhotosProcessing(false);
         if (errEl) errEl.textContent = errors.join(" ");
+        if (errors.length) {
+          await showAlert({
+            type: "warning",
+            title: "Algunas fotos no se pudieron agregar",
+            message: "Estas fotos se rechazaron:",
+            items: errors,
+            opener: input,
+          });
+        }
       }
     }
   });
@@ -687,20 +722,70 @@ async function editProduct(id, priv) {
 async function onSave(e) {
   e.preventDefault();
   if (processingPhotos) return;
+  const btn = document.getElementById("save");
   const { data, cost, stock } = buildProduct({ name: fv("name"), description: fv("description"), price: fv("price"), cost: fv("cost"), stock: fv("stock"), catalogId: fv("catalogId") });
   const photoCheck = validatePhotos(photos);
   const { valid, errors } = validateProduct({ ...data, cost, stock }, photos.length);
   if (!photoCheck.valid) errors.photos = photoCheck.error;
   document.querySelectorAll("[data-e]").forEach((el) => (el.textContent = errors[el.dataset.e] ?? ""));
-  if (!valid || !photoCheck.valid) return;
-  const btn = document.getElementById("save"); btn.disabled = true; btn.textContent = "Guardando…";
+  if (!valid || !photoCheck.valid) {
+    const result = await showAlert({
+      type: "warning",
+      title: "Revisa los datos",
+      message: "Faltan o hay datos inválidos:",
+      items: describeProductErrors(errors),
+      confirmText: "Corregir",
+      opener: btn,
+    });
+    if (result === "confirm") {
+      const fieldId = firstInvalidFieldId(errors);
+      const field = fieldId ? document.getElementById(fieldId) : null;
+      if (field) {
+        field.focus();
+        field.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      }
+    }
+    return;
+  }
+  const wasEdit = Boolean(editId);
+  const savedCatalogId = data.catalogId;
+  const catalogSelect = document.getElementById("catalogId");
+  const catalogName = catalogSelect?.selectedOptions?.[0]?.textContent?.trim() || savedCatalogId || "";
+  btn.disabled = true; btn.textContent = "Guardando…";
   try {
     const thumb = await resizeDataUrl(photos[0]);
     await store.saveProduct({ id: editId, data, cost, stock, photos, thumb });
-    currentCtx.toast("Producto guardado"); await showAdmin(currentCtx);
+    await showAdmin(currentCtx);
+    const result = await showAlert({
+      type: "success",
+      title: wasEdit ? "Cambios guardados" : "Producto creado",
+      message: wasEdit
+        ? `«${data.name}» se actualizó en ${catalogName}.`
+        : `«${data.name}» se guardó en ${catalogName}.`,
+      confirmText: "Ver inventario",
+      ...(wasEdit ? {} : { cancelText: "Crear otro" }),
+      opener: btn,
+    });
+    if (result === "confirm") {
+      activateTab("inventario");
+    } else if (result === "cancel") {
+      // Crear otro: showAdmin ya limpió el formulario; se conserva el catálogo elegido.
+      resetForm();
+      const select = document.getElementById("catalogId");
+      if (select && savedCatalogId) select.value = savedCatalogId;
+      activateTab("crear");
+      document.getElementById("name")?.focus();
+    }
   } catch (err) {
-    console.error(err); currentCtx.toast("No se pudo guardar. ¿Tu UID está en las reglas?");
-    btn.disabled = false; btn.textContent = "Guardar producto";
+    console.error(err);
+    await showAlert({
+      type: "danger",
+      title: "Algo salió mal",
+      message: describeError(err),
+      opener: btn,
+    });
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Guardar producto"; }
   }
 }
 

@@ -16,6 +16,7 @@
   --card:#ffffff;
   --ok:#12a150;
   --bad:#c0392b;
+  --warn:#b54708;
   --shadow:0 2px 10px rgba(16,22,42,.06);
   --shadow-lg:0 16px 34px rgba(16,22,42,.14);
   --font:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -40,6 +41,7 @@
     --card:#141b34;
     --ok:#2fbf78;
     --bad:#ff6b6b;
+    --warn:#ffb224;
     --shadow:0 2px 10px rgba(0,0,0,.35);
     --shadow-lg:0 16px 34px rgba(0,0,0,.5);
     color-scheme:dark;
@@ -64,6 +66,7 @@
   --card:#141b34;
   --ok:#2fbf78;
   --bad:#ff6b6b;
+  --warn:#ffb224;
   --shadow:0 2px 10px rgba(0,0,0,.35);
   --shadow-lg:0 16px 34px rgba(0,0,0,.5);
   color-scheme:dark;
@@ -508,6 +511,38 @@ fieldset.theme-group legend{font-weight:600;padding:0 .4rem}
 .theme-opt{display:flex;align-items:center;gap:.6rem;margin:0;font-weight:400;cursor:pointer}
 .theme-opt input{width:1.15rem;height:1.15rem;margin:0;accent-color:var(--blue)}
 
+/* ---------- Alertas modales (RF-24) ---------- */
+#alertDialog{
+  --alert-accent:var(--blue);
+  border:1px solid var(--line);border-radius:20px;padding:0;
+  width:100%;max-width:min(28rem,calc(100vw - 2rem));
+  background:var(--card);color:var(--ink);box-shadow:var(--shadow-lg);
+  animation:alert-in .18s ease;
+}
+#alertDialog.alert-success{--alert-accent:var(--ok)}
+#alertDialog.alert-danger{--alert-accent:var(--bad)}
+#alertDialog.alert-warning{--alert-accent:var(--warn)}
+#alertDialog.alert-info{--alert-accent:var(--blue)}
+#alertDialog::backdrop{background:rgba(11,23,48,.45);backdrop-filter:blur(4px)}
+@keyframes alert-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+.alert-box{display:flex;flex-direction:column}
+.alert-header{display:flex;align-items:center;gap:.8rem;padding:1.1rem 1.25rem .4rem}
+.alert-icon{
+  flex:none;width:2.75rem;height:2.75rem;border-radius:50%;
+  display:inline-flex;align-items:center;justify-content:center;
+  background:color-mix(in srgb, var(--alert-accent) 16%, transparent);
+  color:var(--alert-accent);font-size:1.3rem;
+}
+.alert-title{margin:0;flex:1;min-width:0;font-size:1.15rem;font-weight:800;color:var(--ink)}
+.alert-close{flex:none;min-width:44px;min-height:44px;padding:.35rem .6rem;font-size:1.25rem;line-height:1}
+.alert-body{padding:.4rem 1.25rem 1rem 4.8rem}
+.alert-message{margin:0;color:var(--mute)}
+.alert-items{margin:.5rem 0 0;padding-left:1.2rem;color:var(--ink)}
+.alert-items li{margin:.2rem 0}
+.alert-footer{display:flex;justify-content:flex-end;gap:.6rem;padding:0 1.25rem 1.25rem}
+.alert-footer .btn{min-height:44px}
+.alert-confirm.danger{background:var(--bad);color:#fff}
+
 /* ---------- Pie (RF-18) ---------- */
 .site-footer{
   background:var(--footer-bg, #0b1730);
@@ -663,10 +698,19 @@ fieldset.theme-group legend{font-weight:600;padding:0 .4rem}
   #filters .actions .btn{flex:1;min-height:44px}
 
   #settings{max-width:calc(100vw - 1.5rem);padding:1.1rem}
+
+  /* RF-24: modal pegado abajo, botones apilados a ancho completo. */
+  #alertDialog{
+    margin:auto 0 0;inset:auto 0 0 0;width:100%;max-width:none;
+    border-radius:20px 20px 0 0;border-bottom:0;
+  }
+  .alert-footer{flex-direction:column;padding-bottom:calc(1.25rem + env(safe-area-inset-bottom))}
+  .alert-footer .btn{width:100%;min-height:44px}
   body{overflow-x:hidden}
 }
 
 /* Movimiento reducido: sin transiciones ni elevación. */
 @media(prefers-reduced-motion:reduce){
   *,*:hover{transition:none!important;transform:none!important;scroll-behavior:auto!important}
+  #alertDialog{animation:none!important}
 }
