@@ -125,5 +125,13 @@
 - [x] T124 `styles.css`: tarjetas 2/4 columnas, tabla de ventas responsive, anuladas tachadas, Anular 44px, 6 pestañas a 360px, campos de alerta y `@media print` del corte (RF-26)
 - [x] T125 Ejecutar `npm test` completo, incluido `tests/ids.test.js`, y revisar archivos cambiados sin hacer commit (RF-26)
 
+- [x] T126 RF-27 «Productos bajo pedido» en spec y plan (sin precio/costo/existencias, «Bajo pedido»/«Precio por cotizar», cotización por WhatsApp, filtros y orden, venta con costo real y `fulfillment` «preorder», anulación sin devolver existencias, exclusión del Resumen con `onRequest`, cambios de tipo) y ADR 0012 (campo `fulfillment`, estado derivado «pedido» y tipo también en cada venta) (RF-27)
+- [x] T127 `stock.js`: `FULFILLMENTS`, `fulfillmentOf`, `availabilityFor(stock, sold, fulfillment)` con «pedido», `sellPreorder` y `undoPreorder`; pruebas en `tests/stock.test.js` (RF-27)
+- [x] T128 `format.js` `availabilityLabel("pedido")`, `validation.js` (`AVAILABILITY` con «pedido», `validateProduct` en preorder sin exigir precio/costo/existencias) y `product.js` `buildProduct` con `fields.preorder` (`data.fulfillment`, precio/costo `null` si vacíos, `stock` 0); pruebas (RF-27)
+- [x] T129 `sales.js`: `validateSaleCost`, `buildSale` con `fulfillment`/`unitCost` (preorder usa el costo dado y guarda `fulfillment`), columna «Tipo» («Existencia»/«Pedido») en `salesToCsv` y pruebas de `summarizeSales`/`salesToCsv` (RF-27)
+- [x] T130 `store.js`: `saveProduct` preorder (precio/costo con `deleteField()`, «pedido», sin tocar `sold`/`soldAt`; normal más `fulfillment` «stock»), `sellOne(id, { salePrice, note, unitCost })` preorder (exige costo real válido o `false` sin escribir, no cambia existencias, `sold` +1) y `voidSale` preorder (`undoPreorder`, sin devolver existencias); pruebas en `tests/store.test.js` con el mismo estilo de simulación (guardar preorder, preorder→normal, normal→preorder, venta con/sin costo, anular preorder) (RF-27)
+- [x] T131 `stats.js` (`onRequest`, preorder fuera de existencias/importes/`withoutCost`, conteo por catálogo), `filters.js` (sin precio al final al ordenar en ambos sentidos) y `contact.js` (mensaje de cotización para «pedido»); pruebas de todo (RF-27)
+- [x] T132 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-27)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

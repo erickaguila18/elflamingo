@@ -7,7 +7,12 @@ export const MAX_PHOTOS = 4;
 export const MAX_PHOTO_BYTES = 700000;
 export const MAX_ORIGINAL_BYTES = 20000000;
 // RF-17: la disponibilidad pública se deriva de stock/sold; el admin ya no la elige.
-export const AVAILABILITY = ["disponible", "agotado", "vendido"];
+// RF-27: "pedido" es la disponibilidad derivada de los productos bajo pedido.
+export const AVAILABILITY = ["disponible", "agotado", "vendido", "pedido"];
+
+// Vacío a efectos de RF-27: ausente, null, texto en blanco o NaN (parsePrice de vacío).
+const isEmptyValue = (v) =>
+  v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (typeof v === "number" && Number.isNaN(v));
 
 export function validatePhotos(photos) {
   const list = Array.isArray(photos) ? photos : [];
@@ -37,9 +42,17 @@ export function validateProduct(p, photoCount) {
   const name = (p.name ?? "").trim();
   if (name.length < 2 || name.length > 80) errors.name = "El nombre debe tener entre 2 y 80 caracteres.";
   if ((p.description ?? "").length > 2000) errors.description = "La descripción admite hasta 2000 caracteres.";
-  if (!(p.price > 0) || p.price > 10_000_000) errors.price = "Escribe un precio al público mayor a 0.";
-  if (!(p.cost >= 0) || !Number.isFinite(p.cost)) errors.cost = "Escribe el precio de inversión (0 o más).";
-  if (normalizeStock(p.stock) === null) errors.stock = "Las existencias deben ser un número entero de 0 o más.";
+  // RF-27: bajo pedido no exige precio, costo ni existencias; si vienen con valor deben ser válidos.
+  const preorder = p.fulfillment === "preorder";
+  if (!preorder || !isEmptyValue(p.price)) {
+    if (!(p.price > 0) || p.price > 10_000_000) errors.price = "Escribe un precio al público mayor a 0.";
+  }
+  if (!preorder || !isEmptyValue(p.cost)) {
+    if (!(p.cost >= 0) || !Number.isFinite(p.cost)) errors.cost = "Escribe el precio de inversión (0 o más).";
+  }
+  if (!preorder || !isEmptyValue(p.stock)) {
+    if (normalizeStock(p.stock) === null) errors.stock = "Las existencias deben ser un número entero de 0 o más.";
+  }
   if (p.catalogId !== undefined && p.catalogId !== null && (typeof p.catalogId !== "string" || !/^[a-z0-9-]{1,40}$/.test(p.catalogId))) {
     errors.catalogId = "Elige un catálogo.";
   }

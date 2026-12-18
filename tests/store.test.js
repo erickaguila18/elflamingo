@@ -145,6 +145,7 @@ test("sellOne: transacción; resta stock, suma sold, deriva la disponibilidad y 
     productId: "p1",
     productName: "Perfume X",
     catalogId: "perfumes",
+    fulfillment: "stock",
     listPrice: 550,
     salePrice: 500,
     unitCost: 400,
@@ -167,6 +168,7 @@ test("sellOne: sin salePrice la venta guarda el precio de lista y, sin costo, un
     productId: "p1",
     productName: "Pelota",
     catalogId: "juguetes",
+    fulfillment: "stock",
     listPrice: 200,
     salePrice: 200,
     unitCost: null,
@@ -338,6 +340,132 @@ test("saveProduct: al crear inicializa sold en 0 y deriva la disponibilidad", as
   const priv = sets.find((c) => c[1].path === "products_private/new1");
   assert.equal(product[2].availability, "disponible");
   assert.deepEqual(priv[2], { cost: 50, stock: 2, sold: 0 });
+});
+
+/* ---------- RF-27: bajo pedido (mismo estilo de simulación) ---------- */
+
+test("saveProduct preorder al crear: fulfillment preorder, pedido, price con deleteField, priv sin costo y stock 0", async () => {
+  reset();
+  await store.saveProduct({
+    data: { name: "Único", description: "", price: null, fulfillment: "preorder" },
+    cost: null,
+    stock: 0,
+    photos: ["a"],
+    thumb: "t",
+  });
+  const sets = calls.filter((c) => c[0] === "set");
+  const product = sets.find((c) => c[1].path === "products/new1");
+  const priv = sets.find((c) => c[1].path === "products_private/new1");
+  assert.equal(product[2].fulfillment, "preorder");
+  assert.equal(product[2].availability, "pedido");
+  assert.equal(product[2].price, "__DELETE_FIELD__");
+  assert.ok(!("stock" in product[2]) && !("sold" in product[2]));
+  assert.deepEqual(priv[2], { cost: "__DELETE_FIELD__", stock: 0, sold: 0 });
+});
+
+test("saveProduct: pasar de normal a preorder elimina price y cost sin tocar sold ni soldAt", async () => {
+  reset({
+    "products/p1": { name: "Bolsa", price: 100 },
+    "products_private/p1": { cost: 50, stock: 1, sold: 4, soldAt: "ayer" },
+  });
+  await store.saveProduct({
+    id: "p1",
+    data: { name: "Bolsa", description: "", price: null, fulfillment: "preorder" },
+    cost: null,
+    stock: 0,
+    photos: ["a"],
+    thumb: "t",
+  });
+  const sets = calls.filter((c) => c[0] === "set");
+  const product = sets.find((c) => c[1].path === "products/p1");
+  const priv = sets.find((c) => c[1].path === "products_private/p1");
+  assert.equal(product[2].fulfillment, "preorder");
+  assert.equal(product[2].availability, "pedido");
+  assert.equal(product[2].price, "__DELETE_FIELD__");
+  assert.deepEqual(priv[2], { cost: "__DELETE_FIELD__", stock: 0 }, "no toca sold ni soldAt");
+});
+
+test("saveProduct: pasar de preorder a normal escribe fulfillment stock con precio, costo y existencias", async () => {
+  reset({
+    "products/p1": { name: "Bolsa", fulfillment: "preorder", availability: "pedido" },
+    "products_private/p1": { stock: 0, sold: 2 },
+  });
+  await store.saveProduct({
+    id: "p1",
+    data: { name: "Bolsa", description: "", price: 100, fulfillment: "stock" },
+    cost: 60,
+    stock: 3,
+    photos: ["a"],
+    thumb: "t",
+  });
+  const sets = calls.filter((c) => c[0] === "set");
+  const product = sets.find((c) => c[1].path === "products/p1");
+  const priv = sets.find((c) => c[1].path === "products_private/p1");
+  assert.equal(product[2].fulfillment, "stock");
+  assert.equal(product[2].price, 100);
+  assert.equal(product[2].availability, "disponible");
+  assert.deepEqual(priv[2], { cost: 60, stock: 3 });
+});
+
+test("sellOne preorder con costo real: no mueve stock, sigue pedido, sold +1 y venta con fulfillment preorder y ese costo", async () => {
+  reset({
+    "products/p1": { name: "Único", catalogId: "juguetes", fulfillment: "preorder", availability: "pedido" },
+    "products_private/p1": { stock: 0, sold: 2 },
+  });
+
+  const ok = await store.sellOne("p1", { salePrice: 900, note: "Pedido", unitCost: 600 });
+  assert.equal(ok, true);
+
+  const list = writes();
+  assert.equal(list.length, 3, "escribe products, products_private y sales");
+  const product = list.find((c) => c[1].path === "products/p1");
+  const priv = list.find((c) => c[1].path === "products_private/p1");
+  const sale = list.find((c) => c[1].path === "sales/new1");
+  assert.ok(product && priv && sale, "products, products_private y sales");
+  assert.deepEqual(product[2], { availability: "pedido", updatedAt: TS });
+  assert.deepEqual(priv[2], { stock: 0, sold: 3, soldAt: TS });
+  assert.deepEqual(sale[2], {
+    productId: "p1",
+    productName: "Único",
+    catalogId: "juguetes",
+    fulfillment: "preorder",
+    listPrice: null,
+    salePrice: 900,
+    unitCost: 600,
+    profit: 300,
+    note: "Pedido",
+    voided: false,
+    soldAt: TS,
+  });
+});
+
+test("sellOne preorder sin costo real (o inválido) devuelve false sin escribir", async () => {
+  reset({
+    "products/p1": { name: "Único", fulfillment: "preorder", availability: "pedido" },
+    "products_private/p1": { stock: 0, sold: 2 },
+  });
+  assert.equal(await store.sellOne("p1", { salePrice: 900 }), false);
+  assert.equal(calls.length, 0);
+  assert.equal(await store.sellOne("p1", { salePrice: 900, unitCost: -1 }), false);
+  assert.equal(calls.length, 0);
+});
+
+test("voidSale preorder: resta 1 a sold y no devuelve existencias (sigue pedido)", async () => {
+  reset({
+    "sales/s1": { productId: "p1", productName: "Único", salePrice: 900, unitCost: 600, profit: 300, fulfillment: "preorder", voided: false },
+    "products/p1": { name: "Único", fulfillment: "preorder", availability: "pedido" },
+    "products_private/p1": { stock: 0, sold: 3 },
+  });
+
+  assert.equal(await store.voidSale("s1"), true);
+  const list = writes();
+  assert.equal(list.length, 3, "escribe sales, products y products_private");
+  const sale = list.find((c) => c[1].path === "sales/s1");
+  const product = list.find((c) => c[1].path === "products/p1");
+  const priv = list.find((c) => c[1].path === "products_private/p1");
+  assert.deepEqual(sale[2], { voided: true, voidedAt: TS });
+  assert.deepEqual(product[2], { availability: "pedido", updatedAt: TS });
+  assert.deepEqual(priv[2], { stock: 0, sold: 2, soldAt: TS });
 });
 
 test("listPrivate: devuelve {id: {cost, stock, sold}} y listCosts sigue siendo alias", async () => {

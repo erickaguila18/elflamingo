@@ -10,7 +10,7 @@
  * Se admite { id: cost } por compatibilidad con el antiguo listCosts().
  */
 
-import { availabilityFor, resolveStock } from "./stock.js";
+import { availabilityFor, resolveStock, fulfillmentOf } from "./stock.js";
 import { catalogOf, normalizeIcon, DEFAULT_CATALOGS } from "./catalogs.js";
 
 const isValidNumber = (n) => typeof n === "number" && Number.isFinite(n);
@@ -42,6 +42,7 @@ export function summarize(products, priv = {}) {
     available: 0,
     soldOut: 0,
     sold: 0,
+    onRequest: 0,
     stockUnits: 0,
     soldUnits: 0,
     withCost: 0,
@@ -56,6 +57,11 @@ export function summarize(products, priv = {}) {
   };
 
   for (const p of list) {
+    // RF-27: bajo pedido solo cuenta en onRequest; fuera de existencias, importes y withoutCost.
+    if (fulfillmentOf(p) === "preorder") {
+      summary.onRequest++;
+      continue;
+    }
     const entry = privateEntry(privMap, p?.id);
     const { stock, sold } = resolveStock(p, entry);
     const key = availabilityFor(stock, sold);

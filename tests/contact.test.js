@@ -65,6 +65,16 @@ test("buildMessage agotado", () => {
   );
 });
 
+test("buildMessage pedido pide cotización sin precio, con enlace si existe", () => {
+  assert.equal(
+    buildMessage({ ...PRODUCT, availability: "pedido" }, { pageUrl: "https://x.test/#/producto/p1", priceText: "$100.00" }),
+    'Hola, quisiera cotizar el producto "Osito". ¿Me das precio y tiempo de entrega?\nhttps://x.test/#/producto/p1',
+  );
+  const sinEnlace = buildMessage({ ...PRODUCT, availability: "pedido" }, { priceText: "$100.00" });
+  assert.equal(sinEnlace, 'Hola, quisiera cotizar el producto "Osito". ¿Me das precio y tiempo de entrega?');
+  assert.ok(!sinEnlace.includes("$100"));
+});
+
 test("buildMessage sin pageUrl no agrega salto de línea", () => {
   const msg = buildMessage(PRODUCT, { priceText: "$100.00" });
   assert.ok(!msg.includes("\n"));

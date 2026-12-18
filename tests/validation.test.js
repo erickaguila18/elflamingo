@@ -21,7 +21,30 @@ test("la disponibilidad ya no la elige el admin: no se valida availability", () 
 });
 
 test("AVAILABILITY sigue disponible para las vistas públicas", () => {
-  assert.deepEqual(AVAILABILITY, ["disponible", "agotado", "vendido"]);
+  assert.deepEqual(AVAILABILITY, ["disponible", "agotado", "vendido", "pedido"]);
+});
+
+const preorder = { name: "Pedido especial", description: "", fulfillment: "preorder" };
+
+test("RF-27 preorder: no exige precio, costo ni existencias (vacíos válidos)", () => {
+  assert.equal(validateProduct(preorder, 1).valid, true);
+  assert.equal(validateProduct({ ...preorder, price: null, cost: null, stock: null }, 1).valid, true);
+  assert.equal(validateProduct({ ...preorder, price: "", cost: "", stock: "" }, 1).valid, true);
+  assert.equal(validateProduct({ ...preorder, price: undefined, cost: undefined, stock: undefined }, 2).valid, true);
+  assert.ok(validateProduct({ ...preorder, price: 0, cost: 0, stock: 0 }, 1).errors.price, "precio 0 con valor presente sigue siendo inválido si no es vacío");
+});
+
+test("RF-27 preorder: si precio, costo o existencias vienen con valor deben ser válidos", () => {
+  assert.equal(validateProduct({ ...preorder, price: 350, cost: 150, stock: 2 }, 1).valid, true);
+  const r = validateProduct({ ...preorder, price: 0, cost: -1, stock: "2.5" }, 1);
+  assert.ok(r.errors.price && r.errors.cost && r.errors.stock);
+  assert.ok(validateProduct({ ...preorder, price: "abc" }, 1).errors.price);
+});
+
+test("RF-27 preorder: sigue exigiendo nombre y fotos", () => {
+  const r = validateProduct({ ...preorder, name: "a" }, 0);
+  assert.ok(r.errors.name && r.errors.photos);
+  assert.ok(validateProduct({ ...preorder, name: "Ok nombre" }, 5).errors.photos);
 });
 
 test("existencias: acepta enteros ≥ 0 y rechaza vacío, decimales, negativos y texto", () => {

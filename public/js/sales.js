@@ -4,6 +4,7 @@ import { parsePrice } from "./validation.js";
 import { catalogOf } from "./catalogs.js";
 
 const PRICE_ERROR = "Escribe un precio de venta mayor a 0.";
+const COST_ERROR = "Escribe el costo real de este pedido (0 o más).";
 const round2 = (n) => Math.round(n * 100) / 100;
 const round1 = (n) => Math.round(n * 10) / 10;
 const money = (v) => (Number.isFinite(v) ? round2(v) : null);
@@ -15,18 +16,37 @@ export function validateSalePrice(value) {
   return { valid, value: n, error: valid ? "" : PRICE_ERROR };
 }
 
+// RF-27: costo real de un pedido: válido si es un número de 0 o más.
+export function validateSaleCost(value) {
+  const n = parsePrice(value);
+  const valid = Number.isFinite(n) && n >= 0;
+  return { valid, value: n, error: valid ? "" : COST_ERROR };
+}
+
 // Datos de la venta sin soldAt (lo agrega store.js con serverTimestamp).
 // unitCost/profit quedan null si el costo privado no es un número finito.
-export function buildSale({ id, product, priv, salePrice, note } = {}) {
-  const listPrice = money(Number(product?.price));
+// RF-27: en preorder se usa el unitCost dado (costo real) y se guarda fulfillment ("stock" por defecto).
+export function buildSale({ id, product, priv, salePrice, note, fulfillment, unitCost: givenCost } = {}) {
+  const effectiveFulfillment = fulfillment !== undefined
+    ? (fulfillment === "preorder" ? "preorder" : "stock")
+    : (product?.fulfillment === "preorder" ? "preorder" : "stock");
+  const noPrice = product?.price === null || product?.price === undefined || product?.price === "";
+  const listPrice = noPrice ? null : money(Number(product?.price));
   const parsed = salePrice === undefined || salePrice === null || salePrice === "" ? NaN : parsePrice(salePrice);
-  const finalSalePrice = money(Number.isFinite(parsed) ? parsed : Number(product?.price));
-  const rawCost = typeof priv === "number" ? priv : priv?.cost;
+  const finalSalePrice = money(Number.isFinite(parsed) ? parsed : (noPrice ? NaN : Number(product?.price)));
+  let rawCost;
+  if (effectiveFulfillment === "preorder") {
+    rawCost = givenCost !== undefined ? givenCost : (typeof priv === "number" ? priv : priv?.cost);
+    if (typeof rawCost === "string" || typeof rawCost === "number") rawCost = parsePrice(rawCost);
+  } else {
+    rawCost = typeof priv === "number" ? priv : priv?.cost;
+  }
   const unitCost = Number.isFinite(rawCost) ? money(rawCost) : null;
   return {
     productId: id ?? product?.id ?? null,
     productName: product?.name ?? "",
     catalogId: catalogOf(product),
+    fulfillment: effectiveFulfillment,
     listPrice,
     salePrice: finalSalePrice,
     unitCost,
@@ -152,7 +172,7 @@ function csvCell(text) {
 // Exportación CSV en español; las anuladas se incluyen marcadas "Sí".
 export function salesToCsv(sales, catalogs = []) {
   const names = new Map((Array.isArray(catalogs) ? catalogs : []).filter((c) => c?.id).map((c) => [c.id, c.name ?? c.id]));
-  const header = ["Fecha", "Hora", "Producto", "Catálogo", "Precio de lista", "Precio de venta", "Costo", "Ganancia", "Nota", "Anulada"];
+  const header = ["Fecha", "Hora", "Producto", "Catálogo", "Tipo", "Precio de lista", "Precio de venta", "Costo", "Ganancia", "Nota", "Anulada"];
   const rows = (Array.isArray(sales) ? sales : []).map((s) => {
     const d = toDate(s?.soldAt);
     const cid = catalogOf(s);
@@ -162,6 +182,7 @@ export function salesToCsv(sales, catalogs = []) {
       d ? `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}` : "",
       s?.productName ?? "",
       names.get(cid) ?? cid,
+      s?.fulfillment === "preorder" ? "Pedido" : "Existencia",
       num(s?.listPrice),
       num(s?.salePrice),
       num(s?.unitCost),
