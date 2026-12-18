@@ -139,5 +139,12 @@
 - [x] T136 `views.js` público: tarjetas con «Bajo pedido» y «Precio por cotizar», detalle con ese bloque y texto, botón «Cotizar por WhatsApp», sin importes ni costo aunque haya precio numérico; ayuda en `filterDialogHTML`; pruebas en `tests/views.test.js` (RF-27)
 - [x] T137 `styles.css`: `.tag-preorder` con `--blue` legible en claro/oscuro, interruptor ≥ 44 px y etiqueta de venta; prueba en `tests/admin.test.js`; ejecutar `npm test` completo sin commit (RF-27)
 
+- [x] T138 RF-28 «Totales de ventas reales en el Resumen» en spec y plan (RF-10 actualizada, totales por producto en `products_private`, unidades antiguas, criterio A/B/C, recálculo) y ADR 0013 (totales guardados por producto para no leer todas las ventas en cada apertura) (RF-28)
+- [x] T139 `sales.js`: `saleDelta`, `applyDelta` y `countersFromSales` con pruebas en `tests/sales.test.js` (con y sin costo, anuladas, suelo 0) (RF-28)
+- [x] T140 `store.js`: `sellOne`/`voidSale` actualizan los cuatro totales en su transacción, `listPrivate` los devuelve (0 si faltan) y `recalculateSaleCounters()` con `writeBatch` en tandas de 400; pruebas en `tests/store.test.js` con el mismo estilo de simulación (RF-28)
+- [x] T141 `stats.js`: `summarize` usa los totales reales y devuelve `realizedFromSales`, `realizedEstimated` y `estimatedUnits` manteniendo el comportamiento sin totales; pruebas del ejemplo A/B/C, venta sin costo, `saleCount > sold` y `summarizeByCatalog` (RF-28)
+- [x] T142 `views.js`: nota de unidades antiguas en `summaryHTML` y en las tarjetas por catálogo cuando `estimatedUnits > 0` (singular/plural, escapada); pruebas en `tests/views.test.js` (RF-28)
+- [x] T143 `admin.js` pestaña Ventas: tarjeta con «Recalcular totales de ventas» (confirmación, `recalculateSaleCounters`, toast y recálculo del Resumen; ids de `tests/ids.test.js`) y ejecutar `npm test` completo sin commit (RF-28)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

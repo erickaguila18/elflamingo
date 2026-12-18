@@ -8,6 +8,16 @@ import { needsFullLoad } from "./paging.js";
 import { normalizeSocialUrl, detectNetwork } from "./site-settings.js";
 
 const money = (n) => formatPrice(n, APP);
+
+// RF-28: nota de unidades vendidas antes del registro de ventas (estimadas).
+function estimatedUnitsNote(n) {
+  const count = typeof n === "number" && Number.isFinite(n) ? n : 0;
+  if (count <= 0) return "";
+  const text = count === 1
+    ? "Incluye 1 pieza vendida antes del registro de ventas, calculada al precio de lista."
+    : `Incluye ${count} piezas vendidas antes del registro de ventas, calculadas al precio de lista.`;
+  return `<p class="summary-sub summary-estimated-note">${h(text)}</p>`;
+}
 const SORT_OPTIONS = [
   ["recent", "Más recientes"],
   ["price-asc", "Precio: menor a mayor"],
@@ -254,7 +264,8 @@ export function summaryHTML(s) {
     </article>`;
 
   const profitSub = `<p class="summary-sub">Realizada: ${h(money(realizedProfit))} · Por realizar: ${h(money(pendingProfit))}</p>`
-    + (hasMargin ? `<p class="summary-sub">Margen: ${h(String(marginPct))}%</p>` : "");
+    + (hasMargin ? `<p class="summary-sub">Margen: ${h(String(marginPct))}%</p>` : "")
+    + estimatedUnitsNote(num(s?.estimatedUnits));
 
   const cards = [
     card("Productos", h(`${total} productos`), `<p class="summary-sub">${h(`${stockUnits} piezas en existencia · ${soldUnits} vendidas${onRequest > 0 ? ` · ${onRequest} bajo pedido` : ""}`)}</p>`),
@@ -341,6 +352,7 @@ export function catalogSummaryHTML(result, shares) {
       ${hasMargin ? `<p class="summary-sub">Margen: ${h(String(marginPct))}%</p>` : ""}
       <div class="catalog-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${h(String(Math.round(advance * 10) / 10))}" aria-label="Avance de la ganancia realizada"><span class="catalog-progress-fill" style="width:${pctText(advance)}%"></span></div>
       <p class="summary-sub">${h(`${num(s.stockUnits)} piezas en existencia · ${num(s.soldUnits)} vendidas`)}</p>
+      ${estimatedUnitsNote(num(s.estimatedUnits))}
       ${withoutCostNote}
     </article>`;
   }).join("");

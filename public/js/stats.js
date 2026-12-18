@@ -1,12 +1,20 @@
-/* Lógica pura: resumen financiero del catálogo para el panel admin (RF-10 + RF-17).
- * products: [{ id, price, availability }] · priv: { id: { cost, stock, sold } }.
+/* Lógica pura: resumen financiero del catálogo para el panel admin (RF-10 + RF-17 + RF-28).
+ * products: [{ id, price, availability }] · priv: { id: { cost, stock, sold,
+ * saleCount, saleRevenue, saleRevenueCosted, saleCost } }.
  * Cada producto resuelve sus piezas con resolveStock (products_private o legacyStock).
  * Disponibilidad derivada: stock > 0 → "disponible"; 0 con sold > 0 → "vendido";
  * 0 con sold 0 → "agotado". byAvailability cuenta productos por esa disponibilidad.
- * Solo los productos con precio y costo numéricos válidos entran en el dinero;
- * los demás suman en withoutCost. Los cálculos son por unidades:
- *   inversión = Σ costo × (stock + sold) · venta = Σ precio × (stock + sold)
- *   realizada = Σ (precio − costo) × sold · por realizar = Σ (precio − costo) × stock.
+ * Solo los productos con precio y costo numéricos válidos entran en el dinero
+ * de existencias y unidades antiguas; los demás suman en withoutCost. Los
+ * cálculos son por unidades, usando los totales de ventas registradas como
+ * importes reales (RF-28) y valorando solo las unidades antiguas
+ * (max(0, sold − saleCount)) al precio de lista y al costo actual:
+ *   inversión = Σ (costo × stock + saleCost + costo × antiguas)
+ *   venta = Σ (precio × stock + saleRevenueCosted + precio × antiguas)
+ *   realizada con ventas = Σ (saleRevenueCosted − saleCost)
+ *   realizada estimada = Σ (precio − costo) × antiguas
+ *   por realizar = Σ (precio − costo) × stock.
+ * Sin totales de ventas, saleCount es 0 y todo es antiguo: como antes.
  * Se admite { id: cost } por compatibilidad con el antiguo listCosts().
  */
 
@@ -52,17 +60,34 @@ export function summarize(products, priv = {}) {
     profit: 0,
     marginPct: null,
     realizedProfit: 0,
+    realizedFromSales: 0,
+    realizedEstimated: 0,
+    estimatedUnits: 0,
     pendingProfit: 0,
     byAvailability: { disponible: emptyBucket(), agotado: emptyBucket(), vendido: emptyBucket() },
   };
 
+  // RF-28: totales de ventas registradas; ausentes o inválidos cuentan como 0.
+  const counter = (entry, field) => (isValidNumber(entry[field]) && entry[field] > 0 ? entry[field] : 0);
+
   for (const p of list) {
-    // RF-27: bajo pedido solo cuenta en onRequest; fuera de existencias, importes y withoutCost.
+    const entry = privateEntry(privMap, p?.id);
+    const saleCount = counter(entry, "saleCount");
+    const saleRevenueCosted = counter(entry, "saleRevenueCosted");
+    const saleCost = counter(entry, "saleCost");
+
+    // RF-27 + RF-28: bajo pedido cuenta en onRequest, fuera de existencias y
+    // de withoutCost; sus ventas registradas sí entran en los importes con
+    // sus totales reales y cuentan como piezas vendidas.
     if (fulfillmentOf(p) === "preorder") {
       summary.onRequest++;
+      const { sold } = resolveStock(p, entry);
+      summary.soldUnits += sold > 0 ? Math.min(sold, saleCount) : saleCount;
+      summary.investment += saleCost;
+      summary.salesValue += saleRevenueCosted;
+      summary.realizedFromSales += saleRevenueCosted - saleCost;
       continue;
     }
-    const entry = privateEntry(privMap, p?.id);
     const { stock, sold } = resolveStock(p, entry);
     const key = availabilityFor(stock, sold);
     const bucket = summary.byAvailability[key];
@@ -79,19 +104,31 @@ export function summarize(products, priv = {}) {
     const cost = entry.cost;
     if (!isValidNumber(price) || !isValidNumber(cost)) {
       summary.withoutCost++;
+      // Sin precio/costo actuales no hay existencias ni antiguas que valorar,
+      // pero las ventas ya registradas con costo sí son importes reales.
+      summary.investment += saleCost;
+      summary.salesValue += saleRevenueCosted;
+      bucket.investment += saleCost;
+      bucket.salesValue += saleRevenueCosted;
+      summary.realizedFromSales += saleRevenueCosted - saleCost;
       continue;
     }
     summary.withCost++;
 
-    const units = stock + sold;
-    summary.investment += cost * units;
-    summary.salesValue += price * units;
-    bucket.investment += cost * units;
-    bucket.salesValue += price * units;
+    // RF-28: lo vendido sin registro (antiguo) se valora como antes; lo
+    // registrado entra con sus importes reales. Sin totales, todo es antiguo.
+    const estimated = Math.max(0, sold - saleCount);
+    const investment = cost * stock + saleCost + cost * estimated;
+    const salesValue = price * stock + saleRevenueCosted + price * estimated;
+    summary.investment += investment;
+    summary.salesValue += salesValue;
+    bucket.investment += investment;
+    bucket.salesValue += salesValue;
 
-    const unitProfit = price - cost;
-    summary.realizedProfit += unitProfit * sold;
-    summary.pendingProfit += unitProfit * stock;
+    summary.realizedFromSales += saleRevenueCosted - saleCost;
+    summary.realizedEstimated += (price - cost) * estimated;
+    summary.estimatedUnits += estimated;
+    summary.pendingProfit += (price - cost) * stock;
   }
 
   summary.stockUnits = round2(summary.stockUnits);
@@ -100,7 +137,10 @@ export function summarize(products, priv = {}) {
   summary.salesValue = round2(summary.salesValue);
   summary.profit = round2(summary.salesValue - summary.investment);
   summary.marginPct = summary.salesValue === 0 ? null : round(summary.profit / summary.salesValue * 100, 1);
-  summary.realizedProfit = round2(summary.realizedProfit);
+  summary.realizedFromSales = round2(summary.realizedFromSales);
+  summary.realizedEstimated = round2(summary.realizedEstimated);
+  summary.estimatedUnits = round2(summary.estimatedUnits);
+  summary.realizedProfit = round2(summary.realizedFromSales + summary.realizedEstimated);
   summary.pendingProfit = round2(summary.pendingProfit);
 
   for (const key of BUCKETS) {

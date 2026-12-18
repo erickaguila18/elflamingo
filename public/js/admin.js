@@ -756,6 +756,20 @@ function bindSales(catalogs) {
     URL.revokeObjectURL(url);
   });
   document.getElementById("salesPrint")?.addEventListener("click", () => window.print());
+  document.getElementById("salesRecalculate")?.addEventListener("click", async (e) => {
+    if (!(await confirmAction({
+      type: "info",
+      title: "Recalcular totales de ventas",
+      message: "¿Recalcular los totales del Resumen desde las ventas registradas?",
+      confirmText: "Recalcular",
+      opener: e.currentTarget,
+    }))) return;
+    try {
+      const { updated } = await store.recalculateSaleCounters();
+      currentCtx.toast(`Totales recalculados: ${updated} productos`);
+      await showAdmin(currentCtx);
+    } catch (err) { currentCtx.toast(describeError(err)); }
+  });
   document.getElementById("salesReport")?.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-void]");
     if (!btn) return;
@@ -1129,6 +1143,11 @@ export async function showAdmin(ctx) {
       <p class="sales-actions"><button type="button" class="btn ghost" id="salesCsv">Descargar CSV</button><button type="button" class="btn ghost" id="salesPrint">Imprimir corte</button></p>
       <p class="err" id="salesErr" role="alert"></p>
       <div id="salesReport"><p class="msg">Cargando ventas…</p></div>
+      <div class="sales-recalculate">
+        <h3>Totales del Resumen</h3>
+        <p>Los totales del Resumen se calculan con las ventas registradas. Si algo no cuadra, puedes recalcularlos.</p>
+        <p><button type="button" class="btn ghost" id="salesRecalculate">Recalcular totales de ventas</button></p>
+      </div>
     </div>`;
 
   const route = parseRoute(location.hash);

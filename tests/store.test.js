@@ -139,7 +139,7 @@ test("sellOne: transacción; resta stock, suma sold, deriva la disponibilidad y 
   assert.deepEqual(Object.keys(product[2]).sort(), PRODUCT_KEYS.sort());
   assert.deepEqual(product[2], { availability: "disponible", updatedAt: TS });
   assert.deepEqual(product[3], { merge: true });
-  assert.deepEqual(priv[2], { stock: 1, sold: 2, soldAt: TS });
+  assert.deepEqual(priv[2], { stock: 1, sold: 2, soldAt: TS, saleCount: 1, saleRevenue: 500, saleRevenueCosted: 500, saleCost: 400 });
   assert.deepEqual(priv[3], { merge: true });
   assert.deepEqual(sale[2], {
     productId: "p1",
@@ -228,7 +228,7 @@ test("voidSale: transacción; marca la venta, suma stock, resta sold y vuelve a 
   assert.deepEqual(sale[2], { voided: true, voidedAt: TS });
   assert.deepEqual(sale[3], { merge: true });
   assert.deepEqual(product[2], { availability: "disponible", updatedAt: TS });
-  assert.deepEqual(priv[2], { stock: 1, sold: 1, soldAt: TS });
+  assert.deepEqual(priv[2], { stock: 1, sold: 1, soldAt: TS, saleCount: 0, saleRevenue: 0, saleRevenueCosted: 0, saleCost: 0 });
 });
 
 test("voidSale: una venta ya anulada devuelve false sin escribir", async () => {
@@ -423,7 +423,7 @@ test("sellOne preorder con costo real: no mueve stock, sigue pedido, sold +1 y v
   const sale = list.find((c) => c[1].path === "sales/new1");
   assert.ok(product && priv && sale, "products, products_private y sales");
   assert.deepEqual(product[2], { availability: "pedido", updatedAt: TS });
-  assert.deepEqual(priv[2], { stock: 0, sold: 3, soldAt: TS });
+  assert.deepEqual(priv[2], { stock: 0, sold: 3, soldAt: TS, saleCount: 1, saleRevenue: 900, saleRevenueCosted: 900, saleCost: 600 });
   assert.deepEqual(sale[2], {
     productId: "p1",
     productName: "Único",
@@ -465,18 +465,20 @@ test("voidSale preorder: resta 1 a sold y no devuelve existencias (sigue pedido)
   const priv = list.find((c) => c[1].path === "products_private/p1");
   assert.deepEqual(sale[2], { voided: true, voidedAt: TS });
   assert.deepEqual(product[2], { availability: "pedido", updatedAt: TS });
-  assert.deepEqual(priv[2], { stock: 0, sold: 2, soldAt: TS });
+  assert.deepEqual(priv[2], { stock: 0, sold: 2, soldAt: TS, saleCount: 0, saleRevenue: 0, saleRevenueCosted: 0, saleCost: 0 });
 });
 
-test("listPrivate: devuelve {id: {cost, stock, sold}} y listCosts sigue siendo alias", async () => {
+test("listPrivate: devuelve {id: {cost, stock, sold, totales de ventas}} y listCosts sigue siendo alias", async () => {
   reset({
     "products_private/a": { cost: 60, stock: 3, sold: 2 },
     "products_private/b": { cost: 150, stock: 0, sold: 1 },
+    "products_private/c": { cost: 10, stock: 1, sold: 1, saleCount: 1, saleRevenue: 90, saleRevenueCosted: 90, saleCost: 10 },
   });
 
   const expected = {
-    a: { cost: 60, stock: 3, sold: 2 },
-    b: { cost: 150, stock: 0, sold: 1 },
+    a: { cost: 60, stock: 3, sold: 2, saleCount: 0, saleRevenue: 0, saleRevenueCosted: 0, saleCost: 0 },
+    b: { cost: 150, stock: 0, sold: 1, saleCount: 0, saleRevenue: 0, saleRevenueCosted: 0, saleCost: 0 },
+    c: { cost: 10, stock: 1, sold: 1, saleCount: 1, saleRevenue: 90, saleRevenueCosted: 90, saleCost: 10 },
   };
   assert.deepEqual(await store.listPrivate(), expected);
   assert.deepEqual(await store.listCosts(), expected);
@@ -586,4 +588,82 @@ test("assignCatalog: sin ids no escribe ni falla", async () => {
   assert.equal(await store.assignCatalog([], "juguetes"), 0);
   assert.equal(await store.assignCatalog(null, "juguetes"), 0);
   assert.equal(calls.length, 0);
+});
+
+/* ---------- RF-28: totales de ventas reales por producto ---------- */
+
+test("sellOne sin costo: suma saleCount y saleRevenue, pero no los totales con costo", async () => {
+  reset({
+    "products/p1": { name: "Pelota", price: 200, availability: "disponible" },
+    "products_private/p1": { stock: 1, sold: 0 },
+  });
+
+  assert.equal(await store.sellOne("p1"), true);
+  const priv = writes().find((c) => c[1].path === "products_private/p1");
+  assert.deepEqual(priv[2], { stock: 0, sold: 1, soldAt: TS, saleCount: 1, saleRevenue: 200, saleRevenueCosted: 0, saleCost: 0 });
+});
+
+test("sellOne: acumula los totales sobre los que ya había en products_private", async () => {
+  reset({
+    "products/p1": { name: "Perfume X", price: 550, availability: "disponible" },
+    "products_private/p1": { cost: 400, stock: 2, sold: 1, saleCount: 1, saleRevenue: 500, saleRevenueCosted: 500, saleCost: 400 },
+  });
+
+  assert.equal(await store.sellOne("p1", { salePrice: 450 }), true);
+  const priv = writes().find((c) => c[1].path === "products_private/p1");
+  assert.deepEqual(priv[2], { stock: 1, sold: 2, soldAt: TS, saleCount: 2, saleRevenue: 950, saleRevenueCosted: 950, saleCost: 800 });
+});
+
+test("voidSale: resta la venta de los totales del producto", async () => {
+  reset({
+    "sales/s1": { productId: "p1", productName: "Perfume X", salePrice: 500, unitCost: 400, profit: 100, voided: false },
+    "products/p1": { availability: "vendido" },
+    "products_private/p1": { cost: 400, stock: 0, sold: 2, saleCount: 2, saleRevenue: 950, saleRevenueCosted: 950, saleCost: 800 },
+  });
+
+  assert.equal(await store.voidSale("s1"), true);
+  const priv = writes().find((c) => c[1].path === "products_private/p1");
+  assert.deepEqual(priv[2], { stock: 1, sold: 1, soldAt: TS, saleCount: 1, saleRevenue: 450, saleRevenueCosted: 450, saleCost: 400 });
+});
+
+test("voidSale preorder: también resta los totales del producto", async () => {
+  reset({
+    "sales/s1": { productId: "p1", productName: "Único", salePrice: 900, unitCost: 600, profit: 300, fulfillment: "preorder", voided: false },
+    "products/p1": { name: "Único", fulfillment: "preorder", availability: "pedido" },
+    "products_private/p1": { stock: 0, sold: 1, saleCount: 1, saleRevenue: 900, saleRevenueCosted: 900, saleCost: 600 },
+  });
+
+  assert.equal(await store.voidSale("s1"), true);
+  const priv = writes().find((c) => c[1].path === "products_private/p1");
+  assert.deepEqual(priv[2], { stock: 0, sold: 0, soldAt: TS, saleCount: 0, saleRevenue: 0, saleRevenueCosted: 0, saleCost: 0 });
+});
+
+test("recalculateSaleCounters: escribe los totales de sales y deja en 0 a quien ya no tiene ventas válidas", async () => {
+  reset({
+    "sales/s1": { productId: "a", productName: "A", salePrice: 500, unitCost: 400, voided: false },
+    "sales/s2": { productId: "a", productName: "A", salePrice: 450, unitCost: 400, voided: false },
+    "sales/s3": { productId: "a", productName: "A", salePrice: 9999, unitCost: 1, voided: true },
+    "sales/s4": { productId: "b", productName: "B", salePrice: 200, unitCost: null, voided: false },
+    "sales/s5": { productId: "c", productName: "C", salePrice: 300, unitCost: 200, voided: true },
+    "products_private/a": { cost: 60, stock: 1, sold: 2, saleCount: 99, saleRevenue: 1, saleRevenueCosted: 1, saleCost: 1 },
+    "products_private/b": { cost: 60, stock: 1, sold: 1 },
+    "products_private/c": { stock: 0, sold: 1, saleCount: 1, saleRevenue: 300, saleRevenueCosted: 300, saleCost: 200 },
+    "products_private/d": { cost: 10, stock: 1, sold: 0 },
+  });
+
+  assert.deepEqual(await store.recalculateSaleCounters(), { updated: 3 });
+  const sets = calls.filter((c) => c[0] === "set");
+  const byPath = Object.fromEntries(sets.map((c) => [c[1].path, c]));
+  assert.deepEqual(Object.keys(byPath).sort(), ["products_private/a", "products_private/b", "products_private/c"]);
+  assert.deepEqual(byPath["products_private/a"][2], { saleCount: 2, saleRevenue: 950, saleRevenueCosted: 950, saleCost: 800 });
+  assert.deepEqual(byPath["products_private/a"][3], { merge: true });
+  assert.deepEqual(byPath["products_private/b"][2], { saleCount: 1, saleRevenue: 200, saleRevenueCosted: 0, saleCost: 0 });
+  assert.deepEqual(byPath["products_private/c"][2], { saleCount: 0, saleRevenue: 0, saleRevenueCosted: 0, saleCost: 0 }, "solo tenía una venta anulada");
+  assert.equal(calls.filter((c) => c[0] === "commit").length, 1);
+});
+
+test("recalculateSaleCounters: sin ventas ni totales previos no escribe nada", async () => {
+  reset({ "products_private/a": { cost: 60, stock: 1, sold: 0 } });
+  assert.deepEqual(await store.recalculateSaleCounters(), { updated: 0 });
+  assert.equal(calls.filter((c) => c[0] === "set").length, 0);
 });

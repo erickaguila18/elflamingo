@@ -107,6 +107,45 @@ export function summarizeSales(sales, catalogs = []) {
   };
 }
 
+// RF-28: incrementos de los totales por producto de una venta. sign 1 suma,
+// -1 resta (anulación). Sin unitCost numérico la venta solo aporta a
+// saleCount y saleRevenue; las otras dos quedan en 0.
+export function saleDelta(sale, sign = 1) {
+  const s = sign === -1 ? -1 : 1;
+  const revenue = Number.isFinite(sale?.salePrice) ? sale.salePrice : 0;
+  const hasCost = Number.isFinite(sale?.unitCost);
+  return {
+    saleCount: s,
+    saleRevenue: round2(s * revenue),
+    saleRevenueCosted: hasCost ? round2(s * revenue) : 0,
+    saleCost: hasCost ? round2(s * sale.unitCost) : 0,
+  };
+}
+
+// RF-28: aplica un delta a unos contadores: redondea a 2 decimales y
+// ningún total queda por debajo de 0. Valores no numéricos cuentan como 0.
+export function applyDelta(counters, delta) {
+  const num = (v) => (Number.isFinite(v) ? v : 0);
+  const add = (field) => Math.max(0, round2(num(counters?.[field]) + num(delta?.[field])));
+  return {
+    saleCount: add("saleCount"),
+    saleRevenue: add("saleRevenue"),
+    saleRevenueCosted: add("saleRevenueCosted"),
+    saleCost: add("saleCost"),
+  };
+}
+
+// RF-28: agrupa las ventas no anuladas por productId y devuelve
+// { [productId]: contadores }. Las ventas sin productId se ignoran.
+export function countersFromSales(sales) {
+  const out = {};
+  for (const sale of Array.isArray(sales) ? sales : []) {
+    if (!sale || sale.voided === true || !sale.productId) continue;
+    out[sale.productId] = applyDelta(out[sale.productId], saleDelta(sale, 1));
+  }
+  return out;
+}
+
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const nextDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
 
