@@ -434,10 +434,35 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);outline-of
 }
 .admin-tab .fi{font-size:1.05rem}
 .admin-tab:hover{border-color:var(--blue);color:var(--blue)}
-.admin-tab[aria-selected="true"]{background:var(--blue, #2f6bff);border-color:var(--blue, #2f6bff);color:var(--on-blue, #fff)}
+.admin-tab[aria-selected="true"],.admin-tab.active{background:var(--blue, #2f6bff);border-color:var(--blue, #2f6bff);color:var(--on-blue, #fff)}
+/* RF-31: en escritorio «Más» y su hoja no alteran la fila de pestañas. */
+.admin-more{display:contents}
+.admin-more-sheet{display:contents}
+/* RF-31: insignia de apartados nuevos (pestaña y enlace Panel). */
+.tab-badge{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:1.4rem;height:1.4rem;padding:0 .35rem;border-radius:999px;
+  background:var(--bad);color:#fff;font-size:.72rem;font-weight:800;line-height:1;
+}
+.tab-badge[hidden]{display:none}
 .admin-panel{min-width:0}
 .inventory-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.75rem;margin:0 0 .4rem}
 .inventory-more{margin:.8rem 0 0}
+
+/* ---------- Apartados en el panel (RF-31) ---------- */
+.reservations-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.75rem;margin:0 0 .4rem}
+.reservation-group{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:1rem;margin:0 0 .9rem}
+.reservation-product{margin:0;font-size:1rem;font-weight:800;color:var(--ink);overflow-wrap:anywhere}
+.reservation-count{margin:.15rem 0 .6rem;color:var(--mute);font-size:.82rem;font-weight:600}
+.reservation-row{border-top:1px solid var(--line);padding:.7rem 0}
+.reservation-main{display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem .9rem}
+.reservation-name{color:var(--ink);overflow-wrap:anywhere}
+.reservation-phone{color:var(--blue);font-weight:700;text-decoration:none}
+.reservation-phone:hover{text-decoration:underline}
+.reservation-date{color:var(--mute);font-size:.85rem}
+.reservation-status{color:var(--blue);font-size:.8rem;font-weight:800}
+.reservation-actions{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.55rem}
+.reservation-actions .btn{min-height:44px;padding:.55rem .9rem;font-size:.85rem}
 
 /* ---------- Contacto de WhatsApp (RF-11) ---------- */
 .contact-card{background:var(--p2)}
@@ -762,6 +787,21 @@ fieldset.theme-group legend{font-weight:600;padding:0 .4rem}
   /* RF-26: 6 pestañas a 360px (etiquetas cortas) y corte en tarjetas. */
   .admin-tab{font-size:.62rem}
   .admin-tab span{overflow-wrap:anywhere}
+  /* RF-31: «Más» en la barra y su hoja sobre la barra. */
+  .admin-more{flex:1;display:flex;position:relative;min-width:0}
+  .admin-more-btn{flex:1;width:100%}
+  .admin-more-sheet{
+    position:absolute;right:0;bottom:calc(100% + .45rem);z-index:31;
+    display:flex;flex-direction:column;gap:.35rem;min-width:11rem;
+    padding:.5rem;background:var(--bg);border:1px solid var(--line);
+    border-radius:14px;box-shadow:var(--shadow-lg);
+  }
+  .admin-more-sheet[hidden]{display:none}
+  .admin-more-sheet .admin-tab{flex:none;width:100%;justify-content:flex-start}
+  .admin-more-sheet .admin-tab[aria-selected="true"]{background:var(--blue, #2f6bff);color:var(--on-blue, #fff)}
+  .reservation-group{padding:.8rem}
+  .reservation-actions .btn{flex:1;min-width:9rem}
+  .reservations-filters .filter-field{min-width:100%}
   .sales-filters .filter-field{min-width:100%}
   .sales-table thead,.sales-subtotals thead{
     position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;

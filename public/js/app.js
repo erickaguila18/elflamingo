@@ -1,7 +1,7 @@
 import { auth, authM } from "./firebase.js";
 import * as store from "./store.js";
 import { parseRoute } from "./router.js";
-import { detailHTML, catalogNavHTML, homeHTML, catalogPageHTML, socialsHTML, drawerHTML } from "./views.js";
+import { detailHTML, catalogNavHTML, homeHTML, catalogPageHTML, socialsHTML, drawerHTML, newReservationsBadgeHTML } from "./views.js";
 import { escapeHtml as h } from "./format.js";
 import { APP } from "./config.js";
 import { describeError } from "./errors.js";
@@ -30,6 +30,9 @@ let countsCache = new Map(); // catalogId → número o null (desconocido)
 let countsRequested = new Set();
 let filteredShown = PAGE_SIZE;
 let filteredKey = null;
+/* RF-31: listener de apartados nuevos (solo con sesión admin) y su conteo. */
+let reservationsStop = null;
+let newReservationsCount = 0;
 // RF-20: solo decide el estado inicial del buscador plegable; el resto lo resuelve CSS.
 const narrowScreen = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 760px)") : null;
 
@@ -155,6 +158,36 @@ async function initSite() {
 }
 
 const toast = (m) => { const t = document.getElementById("toast"); t.textContent = m; t.className = "on"; setTimeout(() => (t.className = ""), 2500); };
+
+/* RF-31: pinta el conteo de nuevos en todas las insignias (pestaña y Panel). */
+function paintReservationsBadge(count) {
+  document.querySelectorAll("[data-reservations-badge]").forEach((el) => {
+    el.textContent = String(count);
+    el.hidden = !(count > 0);
+  });
+}
+
+function startReservationsListener() {
+  if (reservationsStop) return;
+  try {
+    reservationsStop = store.watchNewReservations(({ items, added }) => {
+      newReservationsCount = items.length;
+      paintReservationsBadge(newReservationsCount);
+      for (const r of added) toast(`Nuevo apartado: ${r.productName ?? ""}`);
+    });
+  } catch {
+    reservationsStop = null;
+  }
+}
+
+function stopReservationsListener() {
+  if (reservationsStop) {
+    try { reservationsStop(); } catch { /* ya cancelado */ }
+    reservationsStop = null;
+  }
+  newReservationsCount = 0;
+  paintReservationsBadge(0);
+}
 const products = async () => (cache ??= await store.listProducts());
 
 /* RF-13: catálogos de Firestore superpuestos a los de fábrica; si falla, fábrica. */
@@ -309,6 +342,7 @@ async function render() {
       resetProductsCache: resetPublicCaches,
       resetCatalogsCache: () => { catalogsCache = null; },
       applySite,
+      newReservationsCount: () => newReservationsCount,
     });
     else $app.innerHTML = '<p class="msg">Página no encontrada. <a href="#/">Ir al catálogo</a></p>';
   } catch (e) {
@@ -509,6 +543,8 @@ initHeader();
 initSite();
 authM.onAuthStateChanged(auth, (u) => {
   const was = !!user; user = u;
-  document.getElementById("adminLink").innerHTML = `${iconHTML("fi-rr-user")}${u ? "Panel" : "Admin"}`;
+  document.getElementById("adminLink").innerHTML = `${iconHTML("fi-rr-user")}${u ? "Panel" : "Admin"}${u ? newReservationsBadgeHTML(newReservationsCount) : ""}`;
+  if (u) startReservationsListener();
+  else stopReservationsListener();
   if (was !== !!u || !cache) render();
 });

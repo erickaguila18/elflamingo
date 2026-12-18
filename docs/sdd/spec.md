@@ -221,6 +221,22 @@
     - Si el guardado falla, se muestra una alerta de advertencia con el mensaje de `reservationErrorMessage`; si se alcanzó el límite por sesión, se avisa y no se crea el apartado.
     - En móvil (≤760 px) la barra inferior fija muestra WhatsApp y Apartar lado a lado, cada uno de al menos 44 px; en escritorio el botón Apartar es secundario al de WhatsApp.
 
+- **RF-31 Apartados en el panel**: el panel admin tiene una pestaña «Apartados» (`#/admin/apartados`) para gestionar los apartados de RF-29.
+  - Filtro de estado (Nuevos, Contactados, Cerrados, Todos), por defecto Nuevos. Los apartados se agrupan por producto con «N interesados»; cada apartado muestra nombre (si hay), teléfono con enlace `tel:`, fecha y hora local, estado y acciones: «WhatsApp» (`waLinkForPhone` con el texto `Hola, te escribo de <nombre del sitio> sobre tu apartado de "<producto>"`), «Contactado», «Cerrar», «Registrar venta» (reutiliza el flujo de venta existente para ese producto y, si se concreta, marca el apartado como cerrado) y «Borrar» (con confirmación). Hay un botón «Borrar cerrados» con confirmación.
+  - Avisos: con sesión de admin, un listener en vivo (`watchNewReservations`) cuenta los apartados nuevos y muestra una insignia con el número en la pestaña Apartados y en el enlace «Panel»; cuando llega uno nuevo (después de la carga inicial) aparece una alerta tipo toast «Nuevo apartado: <producto>». El listener se cancela al cerrar sesión.
+  - En el Inventario, cada producto con apartados nuevos muestra la etiqueta «N apartado(s)».
+  - En móvil, la barra inferior muestra Resumen, Crear, Inventario y Apartados, y un botón «Más» que abre una hoja con Catálogos, Ventas y Sitio; la pestaña activa sigue resaltada aunque esté dentro de «Más».
+  - Presentación: las funciones de HTML de la lista agrupada y las filas viven en `views.js` (`reservationsHTML`, `reservationRowHTML`, `newReservationsBadgeHTML`); todo texto dinámico por `escapeHtml`. En `app.js`, el listener arranca con la sesión admin (`onAuthStateChanged`) y se cancela al salir; el conteo de la insignia viene del listener, no de `listReservations`.
+  - Criterios:
+    - Dada la ruta `#/admin/apartados`, el panel abre la pestaña Apartados con el filtro en Nuevos; al cambiarlo se muestran los apartados de ese estado (o todos con «Todos»).
+    - Los apartados aparecen agrupados por producto con «N interesado(s)»; cada uno muestra nombre si hay, teléfono `tel:`, fecha y hora local, estado y las acciones de la spec.
+    - «Contactado» y «Cerrar» cambian el estado con `updateReservationStatus`; «Borrar» pide confirmación y borra con `deleteReservation`; «Borrar cerrados» pide confirmación y borra con `deleteClosedReservations`.
+    - «WhatsApp» abre el chat con el teléfono del interesado y el mensaje `Hola, te escribo de <nombre del sitio> sobre tu apartado de "<producto>"`.
+    - «Registrar venta» reutiliza el flujo de venta del producto (con su precio/costo según el tipo); solo si la venta se concreta, el apartado pasa a «cerrado».
+    - Con sesión admin, la insignia muestra el número de apartados nuevos en la pestaña Apartados y en el enlace «Panel»; un apartado que llega tras la carga inicial se anuncia con el toast «Nuevo apartado: <producto>»; al cerrar sesión el listener se cancela y la insignia desaparece.
+    - Un producto con apartados nuevos muestra «N apartado(s)» en el Inventario; sin apartados nuevos, ninguna etiqueta.
+    - En móvil la barra inferior muestra Resumen, Crear, Inventario y Apartados, más «Más» con Catálogos, Ventas y Sitio en una hoja; si la pestaña activa está en «Más», el botón «Más» queda resaltado.
+
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
 - Dado el conjunto de reglas de `firestore.rules`, cuando se ejecutan `tests/rules/firestore.rules.test.js` con el emulador (`npm run test:rules`), entonces el visitante y un usuario autenticado no admin solo leen el catálogo público y no escriben nada salvo crear reservas válidas (RF-29), el admin lee y escribe todas las colecciones, y una colección desconocida niega lectura y escritura a todos; el visitante tampoco puede listar `products_private` con una consulta (RF-06, ADR 0010).
@@ -327,6 +343,11 @@
 - Dada una alerta de éxito con número de WhatsApp resuelto, entonces ofrece «Avisar por WhatsApp» (mensaje `Hola, aparté "<producto>". Mi teléfono: <teléfono>` al número de la tienda) y «Cerrar»; sin número, solo «Aceptar» (RF-30).
 - Dado un fallo al guardar el apartado, entonces se muestra una alerta de advertencia con `reservationErrorMessage`; alcanzado el límite de sesión, se avisa sin guardar (RF-30).
 - Dado el detalle en móvil, entonces la barra inferior fija muestra WhatsApp y Apartar lado a lado, cada uno de al menos 44 px (RF-30).
+
+- Dada la pestaña Apartados (`#/admin/apartados`) del panel, entonces abre con el filtro en Nuevos, agrupa por producto con «N interesado(s)» y cada apartado muestra nombre si hay, teléfono `tel:`, fecha y hora local, estado y acciones WhatsApp, Contactado, Cerrar, Registrar venta y Borrar (RF-31).
+- Dados los botones de un apartado, entonces «Contactado»/«Cerrar» cambian el estado, «Borrar» y «Borrar cerrados» piden confirmación antes de borrar, «WhatsApp» lleva el mensaje `Hola, te escribo de <nombre del sitio> sobre tu apartado de "<producto>"`, y «Registrar venta» reutiliza el flujo de venta del producto y solo si se concreta marca el apartado como cerrado (RF-31).
+- Dada una sesión de admin, entonces el listener en vivo cuenta los apartados nuevos en una insignia de la pestaña Apartados y del enlace «Panel», anuncia cada llegada tras la carga inicial con «Nuevo apartado: <producto>» y se cancela al cerrar sesión (RF-31).
+- Dado un producto con apartados nuevos en el Inventario, entonces muestra «N apartado(s)»; dado el panel en móvil, la barra inferior muestra Resumen, Crear, Inventario y Apartados y «Más» abre la hoja con Catálogos, Ventas y Sitio, con la pestaña activa resaltada aunque esté dentro de «Más» (RF-31).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins.

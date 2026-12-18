@@ -157,5 +157,10 @@
 - [x] T151 `alert-model.js` + `alerts.js`: conservar y pintar `autocomplete` válido por campo (p. ej. `tel`); pruebas en `tests/alert-model.test.js` (RF-30)
 - [x] T152 `app.js` `showDetail`: flujo completo de apartado con `promptFields`/`showAlert`, `validateReservationInput`, `allowReservation`, `store.createReservation`, `waLinkForPhone` y el WhatsApp resuelto, deshabilitando el botón al guardar; `styles.css`: botón Apartar secundario de ≥44 px y barra inferior móvil con dos botones iguales; pruebas de origen en `tests/app.test.js`; ejecutar `npm test` completo sin commit (RF-30)
 
+- [x] T153 RF-31 «Apartados en el panel» en spec y plan (pestaña Apartados con filtro y agrupación, acciones por apartado, avisos con listener e insignias, etiqueta en Inventario y menú móvil «Más») (RF-31)
+- [x] T154 `router.js`: `"apartados"` en `ADMIN_TABS`; actualizar `tests/router.test.js` (RF-31)
+- [x] T155 `views.js`: `reservationsHTML`, `reservationRowHTML` y `newReservationsBadgeHTML` con pruebas en `tests/views.test.js` (agrupación, estados, escape de nombre y producto, enlaces `tel:` y WhatsApp, insignia) (RF-31)
+- [x] T156 `admin.js`: pestaña Apartados (carga con `listReservations`, filtro por estado, Contactado/Cerrar con `updateReservationStatus`, Borrar y Borrar cerrados con confirmación, «Registrar venta» reutilizando el flujo de venta y cerrando el apartado si se concreta, menú móvil «Más») y `app.js`: listener de nuevos con insignias en «Panel» y la pestaña, toast de llegada y cancelación al cerrar sesión; `styles.css` para tarjetas, insignias y la barra móvil con «Más»; pruebas de origen en `tests/admin.test.js` y `tests/app.test.js`; ejecutar `npm test` completo sin commit (RF-31)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

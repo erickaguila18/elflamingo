@@ -69,6 +69,19 @@ test("RF-30: alerts.js pinta el autocomplete del campo", () => {
   assert.ok(ALERTS.includes('setAttribute("autocomplete", field.autocomplete)'), "autocomplete con setAttribute");
 });
 
+/* RF-31: con sesión admin, app.js escucha los apartados nuevos, pinta la
+ * insignia (Panel y pestaña) y anuncia cada llegada; al salir, cancela. */
+test("RF-31: app.js arranca el listener con la sesión admin y lo cancela al salir", () => {
+  assert.ok(APP.includes("store.watchNewReservations("), "listener en vivo");
+  assert.ok(APP.includes("startReservationsListener"), "arranque con sesión");
+  assert.ok(APP.includes("stopReservationsListener"), "cancelación al cerrar sesión");
+  assert.match(APP, /newReservationsCount/, "conteo del listener");
+  assert.ok(APP.includes("[data-reservations-badge]"), "pinta todas las insignias");
+  assert.ok(APP.includes("Nuevo apartado: ${"), "toast de llegada con el producto");
+  assert.ok(APP.includes("newReservationsBadgeHTML(newReservationsCount)"), "insignia inicial en el enlace Panel");
+  assert.ok(APP.includes("newReservationsCount: () => newReservationsCount"), "el conteo llega al panel por ctx");
+});
+
 test("RF-30: styles.css da al botón Apartar un estilo secundario de al menos 44 px y la barra móvil lado a lado", () => {
   assert.ok(CSS.indexOf(".btn.reserve") >= 0, "hay regla .btn.reserve");
   const reserveRule = CSS.slice(CSS.indexOf(".btn.reserve"), CSS.indexOf(".btn.reserve") + 320);

@@ -217,6 +217,56 @@ test("RF-27: estilos de la etiqueta bajo pedido y del interruptor (44 px)", () =
   assert.match(CSS, /#preorder\{/, "estilo del checkbox");
 });
 
+/* ---------- RF-31: pestaña Apartados ---------- */
+
+test("RF-31: etiqueta e icono Apartados, insignia en la pestaña y menú móvil Más", () => {
+  assert.match(ADMIN, /apartados:\s*"Apartados"/, "etiqueta Apartados");
+  assert.match(ADMIN, /apartados:\s*"fi-rr-[a-z0-9-]+",\s*\/\/[^\n]*flaticon\.com\/uicons/, "icono Apartados verificado");
+  assert.match(ADMIN, /panel\("apartados"/, "panel apartados en showAdmin");
+  assert.ok(ADMIN.includes('id="adminMoreBtn"'), "botón Más en la barra móvil");
+  assert.match(ADMIN, /id="adminMoreBtn"[^>]*aria-expanded="false"/, "Más con aria-expanded");
+  assert.ok(ADMIN.includes('id="adminMoreSheet"'), "hoja de Más");
+  assert.ok(ADMIN.includes("newReservationsBadgeHTML("), "insignia de nuevos en la pestaña");
+  assert.ok(mobileCss.includes(".admin-more-sheet"), "estilos de la hoja en móvil");
+});
+
+test("RF-31: la pestaña Apartados carga, filtra y acciona con store (sin tocar el flujo de venta)", () => {
+  const panel = ADMIN.slice(ADMIN.indexOf("const reservationsPanel ="), ADMIN.indexOf("const route ="));
+  assert.ok(panel.includes('id="resFilter"'), "filtro de estado");
+  for (const label of ["Nuevos", "Contactados", "Cerrados", "Todos"]) {
+    assert.ok(panel.includes(`>${label}<`), `opción ${label}`);
+  }
+  assert.ok(panel.includes('id="resDeleteClosed"'), "botón Borrar cerrados");
+  assert.ok(panel.includes("Borrar cerrados"), "texto Borrar cerrados");
+  assert.ok(panel.includes('id="reservationsList"'), "lista de apartados");
+  assert.match(ADMIN, /reservationsFilter = "nuevo"/, "filtro por defecto Nuevos");
+  assert.match(ADMIN, /store\.listReservations\(\)/, "carga con listReservations");
+  assert.match(ADMIN, /store\.updateReservationStatus\(/, "cambia estados con updateReservationStatus");
+  assert.match(ADMIN, /store\.deleteReservation\(/, "borra con deleteReservation");
+  assert.match(ADMIN, /store\.deleteClosedReservations\(\)/, "borra cerrados");
+  assert.match(ADMIN, /reservationsHTML\(/, "pinta con reservationsHTML de views");
+});
+
+test("RF-31: Registrar venta desde un apartado reutiliza el flujo y cierra el apartado si se concreta", () => {
+  const bind = ADMIN.slice(ADMIN.indexOf("function bindReservations"), ADMIN.indexOf("function bindAdmin"));
+  assert.ok(bind.includes("data-reservation-sell"), "acción Registrar venta por apartado");
+  assert.ok(bind.includes("registrarVenta("), "reutiliza el flujo de venta");
+  assert.match(bind, /updateReservationStatus\([^)]*"cerrado"\)/, "marca cerrado tras vender");
+  const helper = ADMIN.slice(ADMIN.indexOf("async function registrarVenta"), ADMIN.indexOf("/* ---------- Ventas"));
+  assert.match(helper, /store\.sellOne\(/, "el helper compartido vende con sellOne");
+  assert.match(helper, /promptFields\(/, "el helper compartido pide precio/costo");
+});
+
+test("RF-31: el Inventario etiqueta los productos con apartados nuevos y styles.css trae las tarjetas e insignias", () => {
+  const row = ADMIN.slice(ADMIN.indexOf("function productRowHTML"), ADMIN.indexOf("function renderInventory"));
+  assert.ok(row.includes("apartado(s)"), "etiqueta N apartado(s) en la fila");
+  assert.match(CSS, /\.tab-badge/, "insignia");
+  assert.match(CSS, /\.reservation-group/, "tarjeta por producto");
+  assert.match(CSS, /\.reservation-row/, "fila de apartado");
+  assert.match(mobileCss, /\.admin-more-sheet/, "hoja de Más en móvil");
+  assert.match(mobileCss, /\.admin-more-btn/, "botón Más en la barra móvil");
+});
+
 test("RF-26: estilos del corte, anuladas, 6 pestañas a 360px y @media print", () => {
   assert.match(CSS, /\.sales-summary/, "tarjetas del corte");
   assert.match(CSS, /\.sales-table-wrap\{[^}]*overflow-x:auto/, "tabla con desplazamiento contenido");

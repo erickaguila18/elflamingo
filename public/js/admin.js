@@ -1,7 +1,7 @@
 import { auth, authM } from "./firebase.js";
 import * as store from "./store.js";
 import { parseRoute, ADMIN_TABS } from "./router.js";
-import { summaryHTML, socialsHTML, catalogSummaryHTML, salesReportHTML } from "./views.js";
+import { summaryHTML, socialsHTML, catalogSummaryHTML, salesReportHTML, reservationsHTML, newReservationsBadgeHTML } from "./views.js";
 import { validateSalePrice, validateSaleCost, summarizeSales, rangeFor, salesToCsv } from "./sales.js";
 import { summarize, summarizeByCatalog, investmentShares } from "./stats.js";
 import { escapeHtml as h, formatPrice, availabilityLabel } from "./format.js";
@@ -37,6 +37,9 @@ let inventoryCatalog = "", inventoryQuery = "", inventoryLimit = 15;
 let salesPeriod = "today", salesCatalog = "", salesFrom = "", salesTo = "";
 let salesItems = [], salesTruncated = false, lastSalesRange = null;
 let siteSocials = [];
+/* RF-31: datos de la pestaña Apartados y conteo de nuevos por producto. */
+let reservationsItems = [], reservationsFilter = "nuevo", reservationsNewCounts = {}, reservationsSiteName = "";
+let adminMoreOutsideBound = false;
 
 const SITE_COLORS = [
   { siteKey: "mainColor", label: "Principal", colorId: "siteMainColor", hexId: "siteMainHex", eyeId: "siteMainEye", errId: "siteMainHexErr" },
@@ -49,15 +52,19 @@ function siteStorage() {
 }
 const INVENTORY_PAGE = 15;
 
-const TAB_LABELS = { resumen: "Resumen", crear: "Crear", inventario: "Inventario", ventas: "Ventas", catalogos: "Catálogos", sitio: "Sitio" };
+const TAB_LABELS = { resumen: "Resumen", crear: "Crear", inventario: "Inventario", apartados: "Apartados", ventas: "Ventas", catalogos: "Catálogos", sitio: "Sitio" };
 const TAB_ICONS = {
   resumen: "fi-rr-dashboard", // verificar en flaticon.com/uicons
   crear: "fi-rr-plus", // verificar en flaticon.com/uicons
   inventario: "fi-rr-box", // verificar en flaticon.com/uicons
+  apartados: "fi-rr-bookmark", // verificar en flaticon.com/uicons
   ventas: "fi-rr-receipt", // verificar en flaticon.com/uicons
   catalogos: "fi-rr-apps", // verificar en flaticon.com/uicons
   sitio: "fi-rr-settings", // verificar en flaticon.com/uicons
 };
+/* RF-31: en móvil la barra muestra estas cuatro y el resto va en «Más». */
+const MOBILE_PRIMARY_TABS = ["resumen", "crear", "inventario", "apartados"];
+const MOBILE_MORE_TABS = ["catalogos", "ventas", "sitio"];
 
 function loginHTML() {
   return `<form class="box login-box" id="login"><h2>Entrar al panel</h2>
@@ -70,11 +77,24 @@ function panel(tab, activeTab, content) {
   return `<section class="admin-panel" id="panel-${tab}" role="tabpanel" aria-labelledby="tab-${tab}"${tab === activeTab ? "" : " hidden"}>${content}</section>`;
 }
 
-function tabsHTML(activeTab) {
-  return `<div class="admin-tabs" role="tablist" aria-label="Secciones del panel">${ADMIN_TABS.map((tab) => {
-    const selected = tab === activeTab;
-    return `<button type="button" class="admin-tab${selected ? " active" : ""}" role="tab" id="tab-${tab}" data-admin-tab="${tab}" aria-selected="${selected}" aria-controls="panel-${tab}" tabindex="${selected ? "0" : "-1"}">${iconHTML(TAB_ICONS[tab])}<span>${h(TAB_LABELS[tab])}</span></button>`;
-  }).join("")}</div>`;
+function tabButtonHTML(tab, activeTab, newCount = 0) {
+  const selected = tab === activeTab;
+  const badge = tab === "apartados" ? newReservationsBadgeHTML(newCount) : "";
+  return `<button type="button" class="admin-tab${selected ? " active" : ""}" role="tab" id="tab-${tab}" data-admin-tab="${tab}" aria-selected="${selected}" aria-controls="panel-${tab}" tabindex="${selected ? "0" : "-1"}">${iconHTML(TAB_ICONS[tab])}<span>${h(TAB_LABELS[tab])}</span>${badge}</button>`;
+}
+
+function tabsHTML(activeTab, newCount = 0) {
+  const primary = MOBILE_PRIMARY_TABS.filter((t) => ADMIN_TABS.includes(t)).map((t) => tabButtonHTML(t, activeTab, newCount)).join("");
+  const secondary = MOBILE_MORE_TABS.filter((t) => ADMIN_TABS.includes(t)).map((t) => tabButtonHTML(t, activeTab, newCount)).join("");
+  const moreActive = MOBILE_MORE_TABS.includes(activeTab);
+  return `<div class="admin-tabs" role="tablist" aria-label="Secciones del panel">${primary}<div class="admin-more"><button type="button" class="admin-tab admin-more-btn${moreActive ? " active" : ""}" id="adminMoreBtn" aria-expanded="false" aria-haspopup="true" aria-controls="adminMoreSheet">${iconHTML("fi-rr-menu-burger")}<span>Más</span></button><div class="admin-more-sheet" id="adminMoreSheet" hidden>${secondary}</div></div></div>`;
+}
+
+function setAdminMoreOpen(open) {
+  const sheet = document.getElementById("adminMoreSheet");
+  const btn = document.getElementById("adminMoreBtn");
+  if (sheet) sheet.hidden = !open;
+  if (btn) btn.setAttribute("aria-expanded", String(open));
 }
 
 function activateTab(tab, { updateHash = true } = {}) {
@@ -89,6 +109,8 @@ function activateTab(tab, { updateHash = true } = {}) {
   app.querySelectorAll('[role="tabpanel"]').forEach((el) => {
     el.hidden = el.id !== `panel-${tab}`;
   });
+  // RF-31: si la pestaña activa vive en «Más», el botón Más queda resaltado.
+  app.querySelector("#adminMoreBtn")?.classList.toggle("active", MOBILE_MORE_TABS.includes(tab));
   if (updateHash) {
     // RF-16: actualiza el hash sin disparar hashchange ni recargar los datos.
     const hash = tab === "resumen" ? "#/admin" : `#/admin/${tab}`;
@@ -511,7 +533,7 @@ function bindRowMenuOutside() {
   });
 }
 
-function productRowHTML(p, catalogs, priv) {
+function productRowHTML(p, catalogs, priv, newCounts = {}) {
   const catalogId = catalogOf(p);
   const catalogName = catalogs.find((c) => c.id === catalogId)?.name ?? catalogId;
   const { stock, sold } = resolveStock(p, priv?.[p.id]);
@@ -521,21 +543,24 @@ function productRowHTML(p, catalogs, priv) {
   const editBtn = `<button type="button" class="btn ghost" data-edit="${h(p.id)}">${iconHTML("fi-rr-edit")}Editar</button>`;
   const sellBtn = `<button type="button" class="btn ghost" data-sell="${h(p.id)}"${!preorder && stock === 0 ? " disabled" : ""}>${iconHTML("fi-rr-shopping-cart")}Registrar venta</button>`;
   const delBtn = `<button type="button" class="btn danger" data-del="${h(p.id)}">${iconHTML("fi-rr-trash")}Borrar</button>`;
+  // RF-31: etiqueta de apartados nuevos del producto.
+  const newCount = Number.isFinite(newCounts?.[p.id]) && newCounts[p.id] > 0 ? Math.floor(newCounts[p.id]) : 0;
+  const reserveTag = newCount > 0 ? ` · ${h(`${newCount} apartado(s)`)}` : "";
   const detail = preorder
-    ? `Precio: — · ${h(catalogName)} · Bajo pedido · Vendidas: ${h(String(sold))}`
-    : `${formatPrice(p.price, APP)} · ${h(catalogName)} · Existencias: ${h(String(stock))} · Vendidas: ${h(String(sold))}`;
+    ? `Precio: — · ${h(catalogName)} · Bajo pedido · Vendidas: ${h(String(sold))}${reserveTag}`
+    : `${formatPrice(p.price, APP)} · ${h(catalogName)} · Existencias: ${h(String(stock))} · Vendidas: ${h(String(sold))}${reserveTag}`;
   return `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${detail}</small></div>
       <div class="arow-desktop">${viewBtn}${editBtn}${sellBtn}${delBtn}</div>
       <div class="arow-mobile">${sellBtn}<details class="row-menu"><summary class="btn ghost row-menu-toggle" aria-label="Más acciones">⋯</summary><div class="row-menu-list">${viewBtn}${editBtn}${delBtn}</div></details></div></div>`;
 }
 
-function renderInventory(list, catalogs, priv) {
+function renderInventory(list, catalogs, priv, newCounts = {}) {
   const container = document.getElementById("invList");
   const more = document.getElementById("invMore");
   if (!container || !more) return;
   const filtered = filteredInventory(list);
   const shown = filtered.slice(0, inventoryLimit);
-  container.innerHTML = shown.map((p) => productRowHTML(p, catalogs, priv)).join("")
+  container.innerHTML = shown.map((p) => productRowHTML(p, catalogs, priv, newCounts)).join("")
     || `<p class="msg">${list.length ? "Ningún producto coincide con los filtros." : "Todavía no hay productos. Crea el primero en la pestaña Crear."}</p>`;
   more.hidden = filtered.length <= inventoryLimit;
 }
@@ -544,9 +569,23 @@ function bindTabs() {
   const tablist = currentCtx.app.querySelector('[role="tablist"]');
   if (!tablist) return;
   tablist.addEventListener("click", (e) => {
+    const moreBtn = e.target.closest("#adminMoreBtn");
+    if (moreBtn) {
+      setAdminMoreOpen(moreBtn.getAttribute("aria-expanded") !== "true");
+      return;
+    }
     const btn = e.target.closest('[role="tab"]');
-    if (btn) activateTab(btn.dataset.adminTab);
+    if (btn) {
+      activateTab(btn.dataset.adminTab);
+      if (document.getElementById("adminMoreSheet")?.contains(btn)) setAdminMoreOpen(false);
+    }
   });
+  if (!adminMoreOutsideBound) {
+    adminMoreOutsideBound = true;
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".admin-more")) setAdminMoreOpen(false);
+    });
+  }
   tablist.addEventListener("keydown", (e) => {
     const tabs = [...tablist.querySelectorAll('[role="tab"]')];
     const idx = tabs.indexOf(document.activeElement);
@@ -558,6 +597,7 @@ function bindTabs() {
     else if (e.key === "End") next = tabs.length - 1;
     if (next === null) return;
     e.preventDefault();
+    if (document.getElementById("adminMoreSheet")?.contains(tabs[next])) setAdminMoreOpen(true);
     tabs[next].focus();
     activateTab(tabs[next].dataset.adminTab);
   });
@@ -573,19 +613,19 @@ function bindInventory(list, catalogs, priv) {
     catalogSelect.addEventListener("change", () => {
       inventoryCatalog = catalogSelect.value;
       inventoryLimit = INVENTORY_PAGE;
-      renderInventory(list, catalogs, priv);
+      renderInventory(list, catalogs, priv, reservationsNewCounts);
     });
   }
   if (queryInput) {
     queryInput.addEventListener("input", () => {
       inventoryQuery = queryInput.value;
       inventoryLimit = INVENTORY_PAGE;
-      renderInventory(list, catalogs, priv);
+      renderInventory(list, catalogs, priv, reservationsNewCounts);
     });
   }
   more?.addEventListener("click", () => {
     inventoryLimit += INVENTORY_PAGE;
-    renderInventory(list, catalogs, priv);
+    renderInventory(list, catalogs, priv, reservationsNewCounts);
   });
   container?.addEventListener("click", async (e) => {
     if (e.target.closest("details.row-menu a, details.row-menu button")) closeRowMenus();
@@ -594,53 +634,7 @@ function bindInventory(list, catalogs, priv) {
     const sellBtn = e.target.closest("[data-sell]");
     if (sellBtn) {
       const p = list.find((x) => x.id === sellBtn.dataset.sell);
-      // RF-27: bajo pedido pide precio de venta (vacío) y costo real obligatorio.
-      const preorder = Boolean(p) && fulfillmentOf(p) === "preorder";
-      // RF-26: capturar el precio real cobrado (por defecto el de lista) y la nota.
-      let values = null;
-      let check = null;
-      let costCheck = null;
-      let priceText = preorder ? "" : p && Number.isFinite(p.price) ? String(p.price) : "";
-      let costText = "";
-      let noteText = "";
-      while (true) {
-        values = await promptFields({
-          type: "info",
-          title: "Registrar venta",
-          message: p ? (preorder ? `«${p.name}» · Bajo pedido` : `«${p.name}» · Precio de lista: ${formatPrice(p.price, APP)}`) : "Escribe el precio de venta.",
-          confirmText: "Registrar venta",
-          opener: sellBtn,
-          fields: [
-            { id: "salePrice", label: "Precio de venta", value: priceText, inputmode: "decimal", maxlength: 12, required: true },
-            ...(preorder ? [{ id: "unitCost", label: "Costo real", value: costText, inputmode: "decimal", maxlength: 12, required: true }] : []),
-            { id: "note", label: "Nota (opcional)", value: noteText, maxlength: 140 },
-          ],
-        });
-        if (values === null) return;
-        check = validateSalePrice(values.salePrice);
-        costCheck = preorder ? validateSaleCost(values.unitCost) : null;
-        if (check.valid && (!preorder || costCheck.valid)) break;
-        const invalid = !check.valid ? check : costCheck;
-        await showAlert({
-          type: "warning",
-          title: preorder && check.valid ? "Revisa el costo" : "Revisa el precio",
-          message: invalid.error,
-          confirmText: "Volver a intentarlo",
-          opener: sellBtn,
-        });
-        priceText = values.salePrice ?? "";
-        costText = values.unitCost ?? "";
-        noteText = values.note ?? "";
-      }
-      try {
-        const ok = preorder ? await store.sellOne(sellBtn.dataset.sell, { salePrice: check.value, note: values.note ?? "", unitCost: costCheck.value }) : await store.sellOne(sellBtn.dataset.sell, { salePrice: check.value, note: values.note ?? "" });
-        if (ok) {
-          currentCtx.toast(`Venta registrada por ${formatPrice(check.value, APP)}`);
-          await showAdmin(currentCtx);
-        } else {
-          currentCtx.toast("No se pudo registrar");
-        }
-      } catch (err) { currentCtx.toast(describeError(err)); }
+      if (await registrarVenta(p, sellBtn)) await showAdmin(currentCtx);
       return;
     }
     const delBtn = e.target.closest("[data-del]");
@@ -657,7 +651,169 @@ function bindInventory(list, catalogs, priv) {
       await showAdmin(currentCtx);
     }
   });
-  renderInventory(list, catalogs, priv);
+  renderInventory(list, catalogs, priv, reservationsNewCounts);
+}
+
+/* RF-26/RF-27/RF-31: flujo compartido de «Registrar venta» (Inventario y
+ * Apartados). Pide precio real (y costo real si es bajo pedido), valida y
+ * vende con sellOne. Devuelve true solo si la venta se concretó. */
+async function registrarVenta(p, opener) {
+  if (!p) {
+    currentCtx.toast("Este producto ya no existe.");
+    return false;
+  }
+  // RF-27: bajo pedido pide precio de venta (vacío) y costo real obligatorio.
+  const preorder = fulfillmentOf(p) === "preorder";
+  // RF-26: capturar el precio real cobrado (por defecto el de lista) y la nota.
+  let values = null;
+  let check = null;
+  let costCheck = null;
+  let priceText = preorder ? "" : Number.isFinite(p.price) ? String(p.price) : "";
+  let costText = "";
+  let noteText = "";
+  while (true) {
+    values = await promptFields({
+      type: "info",
+      title: "Registrar venta",
+      message: preorder ? `«${p.name}» · Bajo pedido` : `«${p.name}» · Precio de lista: ${formatPrice(p.price, APP)}`,
+      confirmText: "Registrar venta",
+      opener,
+      fields: [
+        { id: "salePrice", label: "Precio de venta", value: priceText, inputmode: "decimal", maxlength: 12, required: true },
+        ...(preorder ? [{ id: "unitCost", label: "Costo real", value: costText, inputmode: "decimal", maxlength: 12, required: true }] : []),
+        { id: "note", label: "Nota (opcional)", value: noteText, maxlength: 140 },
+      ],
+    });
+    if (values === null) return false;
+    check = validateSalePrice(values.salePrice);
+    costCheck = preorder ? validateSaleCost(values.unitCost) : null;
+    if (check.valid && (!preorder || costCheck.valid)) break;
+    const invalid = !check.valid ? check : costCheck;
+    await showAlert({
+      type: "warning",
+      title: preorder && check.valid ? "Revisa el costo" : "Revisa el precio",
+      message: invalid.error,
+      confirmText: "Volver a intentarlo",
+      opener,
+    });
+    priceText = values.salePrice ?? "";
+    costText = values.unitCost ?? "";
+    noteText = values.note ?? "";
+  }
+  try {
+    const ok = preorder ? await store.sellOne(p.id, { salePrice: check.value, note: values.note ?? "", unitCost: costCheck.value }) : await store.sellOne(p.id, { salePrice: check.value, note: values.note ?? "" });
+    if (ok) {
+      currentCtx.toast(`Venta registrada por ${formatPrice(check.value, APP)}`);
+      return true;
+    }
+    currentCtx.toast("No se pudo registrar");
+    return false;
+  } catch (err) {
+    currentCtx.toast(describeError(err));
+    return false;
+  }
+}
+
+/* ---------- Apartados (RF-31) ---------- */
+
+function renderReservations() {
+  const box = document.getElementById("reservationsList");
+  if (!box) return;
+  const filtered = reservationsFilter === "all"
+    ? reservationsItems
+    : reservationsItems.filter((r) => r.status === reservationsFilter);
+  box.innerHTML = reservationsHTML(filtered, { siteName: reservationsSiteName });
+}
+
+async function refreshReservations(list, catalogs, priv) {
+  const err = document.getElementById("resErr");
+  try {
+    reservationsItems = await store.listReservations();
+    if (err) err.textContent = "";
+  } catch (e) {
+    reservationsItems = [];
+    if (err) err.textContent = describeError(e);
+  }
+  reservationsNewCounts = {};
+  for (const r of reservationsItems) {
+    if (r.status === "nuevo" && r.productId) {
+      reservationsNewCounts[r.productId] = (reservationsNewCounts[r.productId] ?? 0) + 1;
+    }
+  }
+  renderReservations();
+  renderInventory(list, catalogs, priv, reservationsNewCounts);
+}
+
+function bindReservations(list, catalogs, priv, currentSite) {
+  reservationsSiteName = currentSite?.siteName ?? "";
+  const filterSel = document.getElementById("resFilter");
+  if (filterSel) {
+    filterSel.value = reservationsFilter;
+    filterSel.addEventListener("change", () => {
+      reservationsFilter = filterSel.value || "nuevo";
+      renderReservations();
+    });
+  }
+  document.getElementById("resDeleteClosed")?.addEventListener("click", async (e) => {
+    if (!(await confirmAction({
+      type: "danger",
+      title: "Borrar cerrados",
+      message: "¿Borrar todos los apartados cerrados? No se puede deshacer.",
+      confirmText: "Borrar",
+      opener: e.currentTarget,
+    }))) return;
+    try {
+      const n = await store.deleteClosedReservations();
+      currentCtx.toast(`${n} apartado(s) cerrado(s) borrado(s)`);
+      await refreshReservations(list, catalogs, priv);
+    } catch (err) { currentCtx.toast(describeError(err)); }
+  });
+  document.getElementById("reservationsList")?.addEventListener("click", async (e) => {
+    const contactBtn = e.target.closest("[data-reservation-contact]");
+    const closeBtn = e.target.closest("[data-reservation-close]");
+    const deleteBtn = e.target.closest("[data-reservation-delete]");
+    const sellBtn = e.target.closest("[data-reservation-sell]");
+    try {
+      if (contactBtn) {
+        await store.updateReservationStatus(contactBtn.dataset.reservationContact, "contactado");
+        await refreshReservations(list, catalogs, priv);
+        return;
+      }
+      if (closeBtn) {
+        await store.updateReservationStatus(closeBtn.dataset.reservationClose, "cerrado");
+        await refreshReservations(list, catalogs, priv);
+        return;
+      }
+      if (deleteBtn) {
+        const id = deleteBtn.dataset.reservationDelete;
+        const r = reservationsItems.find((x) => String(x.id) === id);
+        if (!(await confirmAction({
+          type: "danger",
+          title: "Borrar apartado",
+          message: r ? `¿Borrar el apartado de «${r.productName}»? No se puede deshacer.` : "¿Borrar este apartado? No se puede deshacer.",
+          confirmText: "Borrar",
+          opener: deleteBtn,
+        }))) return;
+        await store.deleteReservation(id);
+        currentCtx.toast("Apartado borrado");
+        await refreshReservations(list, catalogs, priv);
+        return;
+      }
+      if (sellBtn) {
+        const r = reservationsItems.find((x) => String(x.id) === sellBtn.dataset.reservationSell);
+        const p = list.find((x) => x.id === r?.productId);
+        if (!r || !p) {
+          currentCtx.toast("Este producto ya no existe.");
+          return;
+        }
+        if (await registrarVenta(p, sellBtn)) {
+          await store.updateReservationStatus(r.id, "cerrado");
+          await showAdmin(currentCtx);
+        }
+      }
+    } catch (err) { currentCtx.toast(describeError(err)); }
+  });
+  refreshReservations(list, catalogs, priv);
 }
 
 /* ---------- Ventas / corte de caja (RF-26) ---------- */
@@ -796,7 +952,7 @@ function bindSales(catalogs) {
   loadSales(catalogs);
 }
 
-function bindAdmin(catalogs, list, priv) {
+function bindAdmin(catalogs, list, priv, currentSite) {
   document.getElementById("out").addEventListener("click", () => authM.signOut(auth));
   document.getElementById("btnClear").addEventListener("click", resetForm);
   document.getElementById("waSave").addEventListener("click", onSaveContact);
@@ -875,6 +1031,7 @@ function bindAdmin(catalogs, list, priv) {
   bindTabs();
   bindRowMenuOutside();
   bindInventory(list, catalogs, priv);
+  bindReservations(list, catalogs, priv, currentSite);
   bindSales(catalogs);
   bindSiteSettings();
 }
@@ -1150,6 +1307,21 @@ export async function showAdmin(ctx) {
       </div>
     </div>`;
 
+  const reservationsPanel = `<div class="panel reservations-panel">
+      <h3>Apartados</h3>
+      <div class="reservations-filters">
+        <div class="filter-field"><label for="resFilter">Estado</label><select id="resFilter">
+          <option value="nuevo"${reservationsFilter === "nuevo" ? " selected" : ""}>Nuevos</option>
+          <option value="contactado"${reservationsFilter === "contactado" ? " selected" : ""}>Contactados</option>
+          <option value="cerrado"${reservationsFilter === "cerrado" ? " selected" : ""}>Cerrados</option>
+          <option value="all"${reservationsFilter === "all" ? " selected" : ""}>Todos</option>
+        </select></div>
+        <button type="button" class="btn ghost" id="resDeleteClosed">Borrar cerrados</button>
+      </div>
+      <p class="err" id="resErr" role="alert"></p>
+      <div id="reservationsList"><p class="msg">Cargando apartados…</p></div>
+    </div>`;
+
   const route = parseRoute(location.hash);
   const activeTab = route.name === "admin" ? route.tab : "resumen";
   // RF-23: resumen por catálogo con la lista que ya usa el panel
@@ -1157,14 +1329,15 @@ export async function showAdmin(ctx) {
   // recarga del panel tras guardar, borrar o vender (showAdmin).
   const byCatalog = summarizeByCatalog(list, priv, catalogs);
   $app.innerHTML = `<div class="admin-head"><h2>Panel</h2><button class="btn ghost" id="out">Salir</button></div>
-    ${tabsHTML(activeTab)}
+    ${tabsHTML(activeTab, ctx.newReservationsCount?.() ?? 0)}
     ${panel("resumen", activeTab, summaryHTML(summarize(list, priv)) + catalogSummaryHTML(byCatalog, investmentShares(byCatalog.rows)))}
     ${panel("crear", activeTab, createForm)}
     ${panel("inventario", activeTab, inventoryPanel)}
+    ${panel("apartados", activeTab, reservationsPanel)}
     ${panel("ventas", activeTab, salesPanel)}
     ${panel("catalogos", activeTab, catalogCard + orphanCard)}
     ${panel("sitio", activeTab, contactCard + siteCard)}`;
-  bindAdmin(catalogs, list, priv);
+  bindAdmin(catalogs, list, priv, currentSite);
   fillSiteForm(currentSite);
   resetCatalogForm();
   resetForm();
