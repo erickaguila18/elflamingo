@@ -162,5 +162,12 @@
 - [x] T155 `views.js`: `reservationsHTML`, `reservationRowHTML` y `newReservationsBadgeHTML` con pruebas en `tests/views.test.js` (agrupación, estados, escape de nombre y producto, enlaces `tel:` y WhatsApp, insignia) (RF-31)
 - [x] T156 `admin.js`: pestaña Apartados (carga con `listReservations`, filtro por estado, Contactado/Cerrar con `updateReservationStatus`, Borrar y Borrar cerrados con confirmación, «Registrar venta» reutilizando el flujo de venta y cerrando el apartado si se concreta, menú móvil «Más») y `app.js`: listener de nuevos con insignias en «Panel» y la pestaña, toast de llegada y cancelación al cerrar sesión; `styles.css` para tarjetas, insignias y la barra móvil con «Más»; pruebas de origen en `tests/admin.test.js` y `tests/app.test.js`; ejecutar `npm test` completo sin commit (RF-31)
 
+- [x] T157 RF-32 «Productos más vistos» en spec y plan (colección `product_stats/{productId}` con `views`, lectura pública, crear solo `views` 1 con producto existente, actualizar solo +1, sin restar/fijar otro valor/añadir campos/borrar para el público, admin todo; vista a los 2 s, una por sesión y producto, nunca admin; «Más vistos» hasta 3 con ≥3 vistas solo disponible/pedido; `showTopViewed` true y `showViewCounts` false; Resumen admin con 5) y ADR 0015 (colección separada, solo sumar 1, límites sin servidor y por qué no Google Analytics)
+- [x] T158 Módulo `popularity.js` con pruebas en `tests/popularity.test.js` (`TOP_COUNT`, `MIN_VIEWS`, `VIEW_DELAY_MS`, `TOP_ADMIN_COUNT`, `shouldCountView`, `markViewed`, `pickTop`; ejemplo 20/10/2 y producto vendido) (RF-32)
+- [x] T159 `site-settings.js`: `showTopViewed` (true) y `showViewCounts` (false) en `DEFAULT_SITE` y `normalizeSite` (solo booleanos reales); pruebas actualizadas sin cambiar las existentes salvo las expectativas de los valores por defecto (RF-32)
+- [x] T160 `store.js`: `registerView` (`increment(1)` con merge), `listTopStats(limit = 6)` y `getProductLite(id)`; pruebas en `tests/store.test.js` con el mismo estilo de simulación (RF-32)
+- [x] T161 `firestore.rules`: bloque `match /product_stats/{id}` (lectura pública; crear solo `views` 1 con producto existente; actualizar solo +1; borrar solo admin) y casos en `tests/rules/firestore.rules.test.js` para cada criterio (RF-32)
+- [x] T162 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-32)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

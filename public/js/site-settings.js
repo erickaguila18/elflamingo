@@ -11,6 +11,8 @@ export const DEFAULT_SITE = Object.freeze({
   headerColor: "#0b1730",
   footerColor: "#0b1730",
   socials: [],
+  showTopViewed: true,
+  showViewCounts: false,
 });
 
 const MAX_SOCIALS = 8;
@@ -144,6 +146,8 @@ export function normalizeSite(raw) {
     headerColor: color(r.headerColor, DEFAULT_SITE.headerColor),
     footerColor: color(r.footerColor, DEFAULT_SITE.footerColor),
     socials,
+    showTopViewed: typeof r.showTopViewed === "boolean" ? r.showTopViewed : DEFAULT_SITE.showTopViewed,
+    showViewCounts: typeof r.showViewCounts === "boolean" ? r.showViewCounts : DEFAULT_SITE.showViewCounts,
   };
 }
 

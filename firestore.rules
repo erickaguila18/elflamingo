@@ -60,5 +60,18 @@ service cloud.firestore {
       allow create: if validReservation(id);
       allow read, update, delete: if isAdmin();
     }
+
+    // Contador de vistas por producto (RF-32): lectura pública; el público
+    // solo puede crear con views == 1 (si el producto existe) y actualizar
+    // sumando exactamente 1, sin otros campos ni borrar; el admin todo.
+    match /product_stats/{id} {
+      allow read: if true;
+      allow create: if isAdmin() || (request.resource.data.keys().hasOnly(['views'])
+        && request.resource.data.views == 1
+        && exists(/databases/$(database)/documents/products/$(id)));
+      allow update: if isAdmin() || (request.resource.data.keys().hasOnly(['views'])
+        && request.resource.data.views == resource.data.views + 1);
+      allow delete: if isAdmin();
+    }
   }
 }

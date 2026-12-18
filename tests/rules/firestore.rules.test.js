@@ -11,8 +11,10 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   serverTimestamp,
   setDoc,
+  updateDoc,
 } from "firebase/firestore";
 
 // Proyecto ficticio: el emulador no valida credenciales reales.
@@ -60,6 +62,7 @@ async function seed() {
       consent: true,
       createdAt: serverTimestamp(),
     });
+    await setDoc(doc(db, "product_stats", "p1"), { views: 10 });
     await setDoc(doc(db, "otra", "x"), { name: "Desconocida" });
   });
 }
@@ -275,6 +278,55 @@ describeRules("reglas de Firestore", () => {
     it("no puede leer, listar, actualizar ni borrar reservations (RF-29)", async () => {
       await assertReservationsReadDenied(visitorDb(), "visitante");
     });
+
+    it("puede leer product_stats (RF-32)", async () => {
+      const db = visitorDb();
+      await assertSucceeds(getDoc(doc(db, "product_stats", "p1")));
+      await assertSucceeds(getDocs(collection(db, "product_stats")));
+    });
+
+    it("puede crear product_stats con views 1 si el producto existe (RF-32)", async () => {
+      const db = visitorDb();
+      await assertSucceeds(setDoc(doc(db, "product_stats", "ppedido"), { views: 1 }));
+    });
+
+    it("puede crear product_stats con increment(1), como registerView (RF-32)", async () => {
+      const db = visitorDb();
+      await assertSucceeds(setDoc(doc(db, "product_stats", "ppedido"), { views: increment(1) }, { merge: true }));
+    });
+
+    it("puede sumar exactamente 1 a views (RF-32)", async () => {
+      const db = visitorDb();
+      await assertSucceeds(updateDoc(doc(db, "product_stats", "p1"), { views: 11 }));
+      await assertSucceeds(updateDoc(doc(db, "product_stats", "p1"), { views: increment(1) }));
+    });
+
+    it("no puede crear product_stats con views 5 (RF-32)", async () => {
+      const db = visitorDb();
+      await assertFails(setDoc(doc(db, "product_stats", "ppedido"), { views: 5 }));
+    });
+
+    it("no puede crear product_stats sin producto (RF-32)", async () => {
+      const db = visitorDb();
+      await assertFails(setDoc(doc(db, "product_stats", "fantasma"), { views: 1 }));
+    });
+
+    it("no puede sumar 2 ni restar a views (RF-32)", async () => {
+      const db = visitorDb();
+      await assertFails(updateDoc(doc(db, "product_stats", "p1"), { views: 12 }), "visitante: sumar 2");
+      await assertFails(updateDoc(doc(db, "product_stats", "p1"), { views: 9 }), "visitante: restar 1");
+      await assertFails(updateDoc(doc(db, "product_stats", "p1"), { views: 10 }), "visitante: fijar el mismo valor");
+    });
+
+    it("no puede añadir otro campo a product_stats (RF-32)", async () => {
+      const db = visitorDb();
+      await assertFails(updateDoc(doc(db, "product_stats", "p1"), { views: 11, extra: 1 }));
+      await assertFails(setDoc(doc(db, "product_stats", "ppedido"), { views: 1, extra: 1 }));
+    });
+
+    it("no puede borrar product_stats (RF-32)", async () => {
+      await assertFails(deleteDoc(doc(visitorDb(), "product_stats", "p1")));
+    });
   });
 
   describe("usuario autenticado que no es admin", () => {
@@ -306,6 +358,16 @@ describeRules("reglas de Firestore", () => {
         setDoc(doc(db, "reservations", "pvendido_5512000007"), validReservationData({ productId: "pvendido", phone: "5512000007" })),
         "otro: apartado de producto vendido",
       );
+    });
+
+    it("puede leer product_stats, crear con views 1 y sumar 1, pero no más (RF-32)", async () => {
+      const db = otherDb();
+      await assertSucceeds(getDoc(doc(db, "product_stats", "p1")));
+      await assertSucceeds(setDoc(doc(db, "product_stats", "ppedido"), { views: 1 }));
+      await assertSucceeds(updateDoc(doc(db, "product_stats", "p1"), { views: 11 }));
+      await assertFails(setDoc(doc(db, "product_stats", "pvendido"), { views: 5 }));
+      await assertFails(updateDoc(doc(db, "product_stats", "p1"), { views: 13 }));
+      await assertFails(deleteDoc(doc(db, "product_stats", "p1")));
     });
   });
 
@@ -381,6 +443,18 @@ describeRules("reglas de Firestore", () => {
       );
       await assertSucceeds(deleteDoc(doc(db, "reservations", SEEDED_RESERVATION)));
       await assertSucceeds(deleteDoc(doc(db, "reservations", "p1_5512345678")));
+    });
+
+    it("puede todo en product_stats (RF-32)", async () => {
+      const db = adminDb();
+      await assertSucceeds(getDoc(doc(db, "product_stats", "p1")));
+      await assertSucceeds(getDocs(collection(db, "product_stats")));
+      await assertSucceeds(setDoc(doc(db, "product_stats", "ppedido"), { views: 5 }));
+      await assertSucceeds(setDoc(doc(db, "product_stats", "fantasma"), { views: 1 }));
+      await assertSucceeds(updateDoc(doc(db, "product_stats", "p1"), { views: 99 }));
+      await assertSucceeds(updateDoc(doc(db, "product_stats", "p1"), { views: 1, extra: 1 }));
+      await assertSucceeds(deleteDoc(doc(db, "product_stats", "p1")));
+      await assertSucceeds(deleteDoc(doc(db, "product_stats", "ppedido")));
     });
 
     it("no puede leer ni escribir una colección desconocida", async () => {

@@ -237,6 +237,14 @@
     - Un producto con apartados nuevos muestra «N apartado(s)» en el Inventario; sin apartados nuevos, ninguna etiqueta.
     - En móvil la barra inferior muestra Resumen, Crear, Inventario y Apartados, más «Más» con Catálogos, Ventas y Sitio en una hoja; si la pestaña activa está en «Más», el botón «Más» queda resaltado.
 
+- **RF-32 Productos más vistos**: cada producto tiene un contador de vistas en `product_stats/{productId}` con el campo `views`. La lectura es pública. El público puede crear el documento solo con `views` igual a 1 (y solo si el producto existe) y actualizarlo solo sumando exactamente 1; no puede restar, fijar otro valor, añadir campos ni borrar; el admin puede todo. Una vista se cuenta cuando el detalle de un producto lleva abierto 2 segundos (`VIEW_DELAY_MS`), una sola vez por sesión del navegador y producto, y nunca cuando hay un admin con sesión. El inicio muestra «Más vistos»: hasta 3 productos (`TOP_COUNT`) con al menos 3 vistas (`MIN_VIEWS`), ordenados por vistas descendentes (empate por nombre), solo disponibles o bajo pedido; si no hay ninguno la sección no aparece. Los ajustes del sitio agregan `showTopViewed` (por defecto `true`) y `showViewCounts` (por defecto `false`). El admin ve en el Resumen una tarjeta con los 5 más vistos (`TOP_ADMIN_COUNT`) y sus cifras reales. Ver ADR 0015.
+  - La lógica pura vive en `popularity.js` (sin DOM ni Firebase): `TOP_COUNT`, `MIN_VIEWS`, `VIEW_DELAY_MS`, `TOP_ADMIN_COUNT`, `shouldCountView(storage, productId, isAdmin)` (false si es admin o si ya se contó en esta sesión; si el storage falla devuelve true), `markViewed(storage, productId)` (idempotente, tolera fallos) y `pickTop(stats, products, { count, minViews })`. La clave de sesión es `elflamingo.viewed` con una lista JSON en `sessionStorage`. En `store.js`: `registerView`, `listTopStats` y `getProductLite`.
+  - Criterios:
+    - Con vistas 20, 10 y 2 y mínimo 3, la sección muestra solo los dos primeros.
+    - Un producto vendido no se muestra aunque tenga muchas vistas.
+    - El público no puede escribir `views` 5 en un documento nuevo, ni sumar 2, ni restar.
+    - La falta de permisos no rompe la app: si el registro de la vista falla, la página sigue funcionando.
+
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
 - Dado el conjunto de reglas de `firestore.rules`, cuando se ejecutan `tests/rules/firestore.rules.test.js` con el emulador (`npm run test:rules`), entonces el visitante y un usuario autenticado no admin solo leen el catálogo público y no escriben nada salvo crear reservas válidas (RF-29), el admin lee y escribe todas las colecciones, y una colección desconocida niega lectura y escritura a todos; el visitante tampoco puede listar `products_private` con una consulta (RF-06, ADR 0010).

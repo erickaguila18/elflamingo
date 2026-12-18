@@ -5,7 +5,7 @@ import { saleWrite } from "./sale.js";
 import { buildSale, validateSaleCost, saleDelta, applyDelta, countersFromSales } from "./sales.js";
 import { PAGE_SIZE } from "./paging.js";
 import { buildReservation, reservationId, RESERVATION_STATUSES } from "./reservations.js";
-const { collection, doc, getDocs, getDoc, setDoc, writeBatch, runTransaction, query, orderBy, where, limit, startAfter, getCountFromServer, serverTimestamp, deleteField, onSnapshot, updateDoc, deleteDoc } = fsM;
+const { collection, doc, getDocs, getDoc, setDoc, writeBatch, runTransaction, query, orderBy, where, limit, startAfter, getCountFromServer, serverTimestamp, deleteField, onSnapshot, updateDoc, deleteDoc, increment } = fsM;
 
 export async function listProducts() {
   const snap = await getDocs(query(collection(db, "products"), orderBy("createdAt", "desc")));
@@ -374,6 +374,28 @@ export function watchNewReservations(onChange) {
       onChange({ items, added });
     },
   );
+}
+
+// RF-32: registra una vista sumando 1 al contador del producto.
+// En un documento nuevo el incremento crea views en 1; en uno existente
+// suma exactamente 1 (las reglas rechazan cualquier otro cambio).
+export async function registerView(productId) {
+  await setDoc(doc(db, "product_stats", productId), { views: increment(1) }, { merge: true });
+}
+
+// RF-32: estadísticas más vistas primero. Devuelve [{ id, views }].
+export async function listTopStats(limitValue = 6) {
+  const size = Number.isFinite(limitValue) && limitValue > 0 ? Math.floor(limitValue) : 6;
+  const snap = await getDocs(query(collection(db, "product_stats"), orderBy("views", "desc"), limit(size)));
+  return snap.docs.map((d) => ({ id: d.id, views: d.data().views }));
+}
+
+// RF-32: lee solo el documento público del producto (sin fotos);
+// null si no existe.
+export async function getProductLite(id) {
+  const s = await getDoc(doc(db, "products", id));
+  if (!s.exists()) return null;
+  return { id, ...s.data() };
 }
 
 export async function removeProduct(id) {
