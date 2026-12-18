@@ -146,5 +146,11 @@
 - [x] T142 `views.js`: nota de unidades antiguas en `summaryHTML` y en las tarjetas por catálogo cuando `estimatedUnits > 0` (singular/plural, escapada); pruebas en `tests/views.test.js` (RF-28)
 - [x] T143 `admin.js` pestaña Ventas: tarjeta con «Recalcular totales de ventas» (confirmación, `recalculateSaleCounters`, toast y recálculo del Resumen; ids de `tests/ids.test.js`) y ejecutar `npm test` completo sin commit (RF-28)
 
+- [x] T144 RF-29 «Apartados» en spec y plan (colección `reservations` con id determinista `productId_phone`, público solo crea, admin lee/actualiza/borra, criterios) y ADR 0014 (id determinista y solo crear para el público; sin límite por IP y sin notificación push sin servidor) (RF-29)
+- [x] T145 Módulo `reservations.js` con pruebas en `tests/reservations.test.js` (`RESERVATION_STATUSES`, `statusLabel`, `normalizePhone`, `reservationId`, `canReserve`, `validateReservationInput`, `buildReservation`, `groupByProduct`, `countNew`, `waLinkForPhone`, `allowReservation`, `reservationErrorMessage`; formatos de teléfono, ceros iniciales, nombre largo, agrupación, límite por sesión con storage falso y storage que lanza) (RF-29)
+- [x] T146 `config.js` (`APP.defaultCountryCode = "52"`) y `store.js` con `createReservation`, `listReservations`, `updateReservationStatus`, `deleteReservation`, `deleteClosedReservations` y `watchNewReservations`; pruebas en `tests/store.test.js` con el mismo estilo de simulación (RF-29)
+- [x] T147 `firestore.rules`: función `validReservation(id)` y regla `match /reservations/{id}` (crear público validado; leer/actualizar/borrar solo admin) y casos en `tests/rules/firestore.rules.test.js` para cada criterio (RF-29)
+- [x] T148 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-29)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

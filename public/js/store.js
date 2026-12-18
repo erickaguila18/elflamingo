@@ -4,7 +4,8 @@ import { availabilityFor, normalizeStock, resolveStock, sellOne as stockSellOne,
 import { saleWrite } from "./sale.js";
 import { buildSale, validateSaleCost, saleDelta, applyDelta, countersFromSales } from "./sales.js";
 import { PAGE_SIZE } from "./paging.js";
-const { collection, doc, getDocs, getDoc, setDoc, writeBatch, runTransaction, query, orderBy, where, limit, startAfter, getCountFromServer, serverTimestamp, deleteField } = fsM;
+import { buildReservation, reservationId, RESERVATION_STATUSES } from "./reservations.js";
+const { collection, doc, getDocs, getDoc, setDoc, writeBatch, runTransaction, query, orderBy, where, limit, startAfter, getCountFromServer, serverTimestamp, deleteField, onSnapshot, updateDoc, deleteDoc } = fsM;
 
 export async function listProducts() {
   const snap = await getDocs(query(collection(db, "products"), orderBy("createdAt", "desc")));
@@ -310,6 +311,69 @@ export async function recalculateSaleCounters() {
     updated += chunk.length;
   }
   return { updated };
+}
+
+// RF-29: crea un apartado del público en reservations/<reservationId> con
+// createdAt del servidor. El id determinista impide duplicados del mismo
+// teléfono y producto (las reglas rechazan la segunda escritura).
+export async function createReservation(product, { phone, name } = {}) {
+  const data = buildReservation({ product, phone, name });
+  const id = reservationId(data.productId, data.phone);
+  await setDoc(doc(db, "reservations", id), { ...data, createdAt: serverTimestamp() });
+  return id;
+}
+
+// RF-29: apartados más recientes primero (solo admin por reglas).
+export async function listReservations({ limit: pageLimit = 200 } = {}) {
+  const size = Number.isFinite(pageLimit) && pageLimit > 0 ? Math.floor(pageLimit) : 200;
+  const snap = await getDocs(query(collection(db, "reservations"), orderBy("createdAt", "desc"), limit(size)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+// RF-29: cambia el estado de un apartado; solo estados válidos, si no false sin escribir.
+export async function updateReservationStatus(id, status) {
+  if (!RESERVATION_STATUSES.includes(status)) return false;
+  await updateDoc(doc(db, "reservations", id), { status });
+  return true;
+}
+
+// RF-29: borra un apartado (solo admin por reglas).
+export async function deleteReservation(id) {
+  await deleteDoc(doc(db, "reservations", id));
+  return true;
+}
+
+// RF-29: borra los apartados cerrados en tandas de 400. Devuelve cuántos borró.
+export async function deleteClosedReservations() {
+  const snap = await getDocs(query(collection(db, "reservations"), where("status", "==", "cerrado")));
+  let deleted = 0;
+  for (let i = 0; i < snap.docs.length; i += 400) {
+    const chunk = snap.docs.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const d of chunk) batch.delete(doc(db, "reservations", d.id));
+    await batch.commit();
+    deleted += chunk.length;
+  }
+  return deleted;
+}
+
+// RF-29: escucha en vivo los apartados nuevos (onSnapshot sin orderBy para no
+// exigir índice). Llama a onChange({ items, added }) en cada snapshot, donde
+// added son los documentos que no estaban en snapshots anteriores (el primer
+// snapshot no marca ninguno como añadido). Devuelve la función para cancelar.
+export function watchNewReservations(onChange) {
+  const seen = new Set();
+  let first = true;
+  return onSnapshot(
+    query(collection(db, "reservations"), where("status", "==", "nuevo"), limit(100)),
+    (snap) => {
+      const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const added = first ? [] : items.filter((it) => !seen.has(it.id));
+      for (const it of items) seen.add(it.id);
+      first = false;
+      onChange({ items, added });
+    },
+  );
 }
 
 export async function removeProduct(id) {

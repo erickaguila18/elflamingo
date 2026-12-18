@@ -12,4 +12,5 @@ export const APP = {
   currency: "MXN",
   locale: "es-MX",
   whatsapp: "", // código de país + número, sin + ni espacios. Ej. 52XXXXXXXXXX
+  defaultCountryCode: "52",
 };

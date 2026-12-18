@@ -195,9 +195,21 @@
     - Al anular esa venta, desaparece de los totales del corte, la fila queda tachada con «Anulada» y la pieza vuelve al inventario (`stock` +1, `sold` −1).
     - Al cambiar el periodo, la pestaña consulta únicamente el rango nuevo (sin reutilizar ventas del periodo anterior) y, si el rango supera las 500 ventas, muestra el aviso del límite.
 
+- **RF-29 Apartados**: un visitante sin iniciar sesión puede crear el apartado de un producto disponible o bajo pedido (availability `"disponible"` o `"pedido"`); al crear un apartado el producto sigue disponible (no se descuenta ni se reserva la unidad para nadie más: otros teléfonos pueden apartar el mismo producto).
+  - El registro vive en `reservations/{productId}_{teléfono}` con: `productId`, `productName`, `catalogId` (opcional), `phone` (solo dígitos, de 10 a 15), `name` (opcional, máximo 60 caracteres), `status` (`"nuevo"` al crear), `consent` (`true`) y `createdAt` (hora del servidor).
+  - El público solo puede crear (nunca leer, listar, actualizar ni borrar); el id debe ser `productId + "_" + phone`, lo que impide duplicados del mismo teléfono y producto; solo se aceptan esos campos; el producto debe existir y tener `availability` `"disponible"` o `"pedido"`; el admin puede leer, actualizar y borrar.
+  - Estados: `nuevo`, `contactado`, `cerrado`.
+  - La lógica pura vive en `reservations.js` (sin DOM ni Firebase): `RESERVATION_STATUSES`, `statusLabel`, `normalizePhone`, `reservationId`, `canReserve`, `validateReservationInput`, `buildReservation`, `groupByProduct`, `countNew`, `waLinkForPhone`, `allowReservation` (límite por sesión en `storage` con la clave `elflamingo.reservations`) y `reservationErrorMessage`. En `store.js`: `createReservation`, `listReservations`, `updateReservationStatus`, `deleteReservation`, `deleteClosedReservations` y `watchNewReservations`.
+  - Límites aceptados (ver ADR 0014): no hay límite por IP (en el plan Spark no hay servidor que lo cuente por IP; el límite por sesión del navegador es solo una ayuda) y no hay notificación push al admin sin servidor (sin Cloud Functions no hay a quién avisar en el momento en que llega un apartado).
+  - Criterios:
+    - Crear un apartado con datos válidos funciona (visitante sin sesión, producto disponible; también con producto bajo pedido) y el registro queda con `status` `"nuevo"`, `consent` `true` y `createdAt` del servidor.
+    - Un segundo apartado del mismo teléfono y producto se rechaza (el id determinista ya existe y el público no puede actualizar).
+    - Se rechazan: teléfono inválido, campo extra, id que no coincide con `productId + "_" + phone`, estado distinto de `"nuevo"`, `consent` distinto de `true`, `createdAt` que no sea la hora del servidor, y producto vendido, agotado o inexistente.
+    - El visitante no puede leer ni listar `reservations`; un usuario autenticado que no es admin tampoco. El admin puede leer, listar, actualizar (solo estados válidos) y borrar.
+
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
-- Dado el conjunto de reglas de `firestore.rules`, cuando se ejecutan `tests/rules/firestore.rules.test.js` con el emulador (`npm run test:rules`), entonces el visitante y un usuario autenticado no admin solo leen el catálogo público y no escriben nada, el admin lee y escribe todas las colecciones, y una colección desconocida niega lectura y escritura a todos; el visitante tampoco puede listar `products_private` con una consulta (RF-06, ADR 0010).
+- Dado el conjunto de reglas de `firestore.rules`, cuando se ejecutan `tests/rules/firestore.rules.test.js` con el emulador (`npm run test:rules`), entonces el visitante y un usuario autenticado no admin solo leen el catálogo público y no escriben nada salvo crear reservas válidas (RF-29), el admin lee y escribe todas las colecciones, y una colección desconocida niega lectura y escritura a todos; el visitante tampoco puede listar `products_private` con una consulta (RF-06, ADR 0010).
 - Dado el formulario con 0 o 5 fotos, cuando guarda, entonces ve un error y no se escribe nada (RF-04).
 - Dado precio ≤ 0 o nombre < 2 caracteres, entonces se bloquea el guardado con mensaje claro.
 - Dado un nombre con `<script>`, entonces se muestra como texto (sin ejecutarse).
@@ -289,6 +301,11 @@
 - Dado el periodo «Hoy» con ventas, cuando el admin cambia a «Ayer», entonces la pestaña vuelve a consultar solo el rango de ayer y muestra únicamente esas ventas (RF-26).
 - Dados los productos A, B y C del criterio de RF-28, entonces el Resumen muestra inversión 530, valor de venta 790, ganancia 260, realizada con ventas reales 170, realizada estimada 50, por realizar 40, margen 32,9 %, 1 pieza en existencia, 4 piezas vendidas, 1 unidad antigua y 1 bajo pedido (RF-28).
 - Dadas las mismas ventas registradas con costo, entonces la suma de `realizedFromSales` del Resumen coincide con la ganancia del corte de caja; al anular una venta, los cuatro totales del producto la restan sin quedar por debajo de 0; tras «Recalcular totales de ventas», los totales guardados son exactamente los que salen de los registros no anulados de `sales` (RF-28).
+
+- Dado un visitante sin sesión y un producto con `availability` `disponible` o `pedido`, entonces puede crear `reservations/{productId}_{phone}` con los campos de RF-29, `status` `nuevo`, `consent` `true` y `createdAt` del servidor, y el producto sigue disponible.
+- Dado un segundo apartado del mismo teléfono y producto, entonces Firestore lo rechaza.
+- Dados teléfono inválido, campo extra, id que no coincide, estado distinto de `nuevo`, `consent` distinto de `true`, `createdAt` que no sea la hora del servidor, o producto vendido, agotado o inexistente, entonces la creación se rechaza.
+- Dado un visitante sin sesión o un usuario autenticado que no es admin, entonces no puede leer ni listar `reservations`; el admin puede leer, actualizar y borrar.
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins.
