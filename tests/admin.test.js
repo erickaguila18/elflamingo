@@ -84,7 +84,7 @@ test("RF-21: cada fila de inventario tiene Registrar venta y menú ⋯ con las d
   assert.match(row, /<details class="row-menu"/, "menú details");
   assert.match(row, /⋯/, "símbolo de menú");
   assert.match(row, /data-edit=/, "Editar en el menú");
-  assert.match(row, /data-undo=/, "Revertir venta en el menú");
+  assert.doesNotMatch(row, /data-undo=/, "sin Revertir venta: revertir es anular la venta (RF-25)");
   assert.match(row, /data-del=/, "Borrar en el menú");
   assert.match(row, /href="#\/producto\//, "Ver en el menú");
 });
@@ -135,4 +135,49 @@ test("RF-22: onSave llama a validatePhotos antes de guardar", () => {
   const check = save.indexOf("validatePhotos(photos)");
   assert.ok(check >= 0, "llama a validatePhotos");
   assert.ok(check < save.indexOf("store.saveProduct"), "valida antes de guardar");
+});
+
+/* ---------- RF-26: captura de precio real y pestaña Ventas ---------- */
+
+test("RF-26: Registrar venta abre promptFields con precio (decimal) y nota, valida y vende con importe", () => {
+  const inv = ADMIN.slice(ADMIN.indexOf("function bindInventory"), ADMIN.indexOf("/* ---------- Ventas"));
+  assert.match(inv, /promptFields\(/, "usa promptFields");
+  assert.match(inv, /id:\s*"salePrice"[^}]*inputmode:\s*"decimal"/, "precio con teclado decimal");
+  assert.match(inv, /id:\s*"note"/, "campo de nota");
+  assert.match(inv, /validateSalePrice\(/, "valida con validateSalePrice");
+  assert.match(inv, /store\.sellOne\([^)]*\{[^}]*salePrice:/, "sellOne con salePrice");
+  assert.match(inv, /Venta registrada por/, "toast con importe");
+});
+
+test("RF-26: la pestaña Ventas usa rangeFor, listSales, summarizeSales, voidSale, CSV con BOM e imprimir", () => {
+  assert.match(ADMIN, /ventas:\s*"Ventas"/, "etiqueta Ventas");
+  const salesPanel = ADMIN.slice(ADMIN.indexOf("const salesPanel ="), ADMIN.indexOf("const route ="));
+  for (const id of ["salesPeriod", "salesCatalog", "salesFrom", "salesTo", "salesCsv", "salesPrint", "salesReport"]) {
+    assert.ok(salesPanel.includes(`id="${id}"`), `id ${id} en el panel`);
+  }
+  assert.ok(salesPanel.includes("Descargar CSV"), "botón CSV");
+  assert.ok(salesPanel.includes("Imprimir corte"), "botón imprimir");
+  assert.match(ADMIN, /rangeFor\(salesPeriod/, "rango con rangeFor");
+  assert.match(ADMIN, /store\.listSales\(\{ start: range\.start, end: range\.end \}\)/, "consulta listSales por rango");
+  assert.match(ADMIN, /summarizeSales\(/, "totales con summarizeSales");
+  assert.match(ADMIN, /store\.voidSale\(/, "anulación con voidSale");
+  assert.match(ADMIN, /salesToCsv\(/, "CSV con salesToCsv");
+  assert.match(ADMIN, /\\uFEFF/, "BOM UTF-8 en el CSV");
+  assert.match(ADMIN, /corte-\$\{/, "nombre corte-AAAA-MM-DD.csv");
+  assert.match(ADMIN, /window\.print\(\)/, "imprimir con window.print");
+  assert.match(ADMIN, /panel\("ventas"/, "panel ventas en showAdmin");
+});
+
+test("RF-26: estilos del corte, anuladas, 6 pestañas a 360px y @media print", () => {
+  assert.match(CSS, /\.sales-summary/, "tarjetas del corte");
+  assert.match(CSS, /\.sales-table-wrap\{[^}]*overflow-x:auto/, "tabla con desplazamiento contenido");
+  assert.match(CSS, /\.sales-row\.voided[^{]*\{[^}]*line-through/, "anuladas tachadas");
+  assert.match(CSS, /\.sales-void\{[^}]*min-height:44px/, "Anular de 44px");
+  assert.match(mobileCss, /\.sales-table/, "filas como tarjetas en móvil");
+  const print = CSS.slice(CSS.indexOf("@media print"));
+  assert.ok(print.length > 0, "existe @media print");
+  assert.match(print, /sales-filters|\.sales-filters/, "oculta filtros al imprimir");
+  assert.match(print, /\.admin-tabs/, "oculta pestañas al imprimir");
+  assert.match(print, /display:none/, "oculta elementos al imprimir");
+  assert.match(print, /#000|black|#fff|white/, "blanco y negro al imprimir");
 });

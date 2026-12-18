@@ -111,5 +111,19 @@
 - [x] T112 `admin.js`: integrar alertas en guardar, fotos rechazadas, borrado, registrar/revertir venta y asignación de catálogo; errores en línea se mantienen y Guardar vuelve a su estado normal tras guardar (RF-24)
 - [x] T113 Ejecutar `npm test` completo, incluido `tests/ids.test.js`, y revisar archivos cambiados sin hacer commit (RF-24)
 
+- [x] T114 RF-25 «Registro de ventas y corte de caja» en spec y plan (colección `sales` solo admin, venta en la misma transacción, `voidSale`, criterios) y ADR 0011 (cada venta es un documento; los contadores `stock`/`sold` del producto se conservan) (RF-25)
+- [x] T115 Módulo `sales.js` con pruebas en `tests/sales.test.js` (`validateSalePrice`, `buildSale`, `summarizeSales`, `rangeFor`, `salesToCsv`; ejemplo lista 550 / venta 500 / costo 400, sin costo, anuladas, presets, rango invertido, CSV con comillas/comas/saltos/fórmulas) (RF-25)
+- [x] T116 `store.js`: `sellOne(id, { salePrice, note })` crea la venta en `sales` en la misma transacción, `voidSale(saleId)`, `listSales({ start, end, limit })`; se retira `undoOne` y el botón «Revertir venta» del inventario en `admin.js`; pruebas en `tests/store.test.js` con el mismo estilo de simulación (RF-25)
+- [x] T117 Regla Firestore `sales/{id}` solo admin en `firestore.rules` y casos en `tests/rules/firestore.rules.test.js` (visitante y no admin sin acceso; admin sí) (RF-25)
+- [x] T118 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-25)
+
+- [x] T119 RF-26 «Pestaña Ventas (corte de caja)» en spec y plan (filtros de periodo y catálogo, tarjetas, subtotales, lista, anular, CSV, imprimir, aviso de límite, captura del precio real al vender y criterios) (RF-26)
+- [x] T120 `router.js`: `ventas` en `ADMIN_TABS` (`#/admin/ventas`) y prueba en `tests/router.test.js` (RF-26)
+- [x] T121 `alert-model.js` + `alerts.js`: `fields` normalizados y pintados con `textContent`/`.value`, foco al primer campo, Enter confirma, `promptFields`; pruebas puras en `tests/alert-model.test.js` (RF-24, RF-26)
+- [x] T122 `views.js`: `salesReportHTML` y `salesRowHTML` con pruebas en `tests/views.test.js` (ejemplo 500/550/400, anulada, sin costo, escape, aviso de límite) (RF-26)
+- [x] T123 `admin.js`: «Registrar venta» con `promptFields` + `validateSalePrice` + toast con importe, y pestaña Ventas completa (periodo/catálogo, `rangeFor`/`listSales`/`summarizeSales`, anular, CSV con BOM, imprimir) (RF-25, RF-26)
+- [x] T124 `styles.css`: tarjetas 2/4 columnas, tabla de ventas responsive, anuladas tachadas, Anular 44px, 6 pestañas a 360px, campos de alerta y `@media print` del corte (RF-26)
+- [x] T125 Ejecutar `npm test` completo, incluido `tests/ids.test.js`, y revisar archivos cambiados sin hacer commit (RF-26)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

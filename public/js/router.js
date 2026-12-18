@@ -1,4 +1,4 @@
-export const ADMIN_TABS = ["resumen", "crear", "inventario", "catalogos", "sitio"];
+export const ADMIN_TABS = ["resumen", "crear", "inventario", "ventas", "catalogos", "sitio"];
 
 export function parseRoute(hash = "") {
   const path = String(hash).replace(/^#\/?/, "").split("?")[0];

@@ -32,5 +32,10 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isAdmin();
     }
+
+    // Registro de ventas y corte de caja (RF-25): solo admin
+    match /sales/{id} {
+      allow read, write: if isAdmin();
+    }
   }
 }
