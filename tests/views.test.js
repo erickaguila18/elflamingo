@@ -199,6 +199,60 @@ test("detailHTML producto vendido NO muestra botón de WhatsApp aunque haya núm
   assert.ok(!html.includes("Preguntar"), "ningún botón de WhatsApp");
 });
 
+/* ---------- bajo pedido (RF-27, interfaz pública) ---------- */
+
+// Con price numérico y cost «por error»: nunca deben aparecer.
+const PRE = { ...WA_PRODUCT, price: 98765, cost: 424242, availability: "pedido", fulfillment: "preorder" };
+
+test("RF-27 listHTML: etiqueta Bajo pedido y Precio por cotizar, sin ningún importe ni costo", () => {
+  for (const p of [PRE, { ...PRE, fulfillment: undefined }, { ...PRE, availability: "disponible" }]) {
+    const html = listHTML([p]);
+    assert.ok(html.includes("Bajo pedido"), "etiqueta Bajo pedido");
+    assert.ok(html.includes("tag-preorder"), "variante de etiqueta");
+    assert.ok(html.includes("Precio por cotizar"), "precio por cotizar en lugar del precio");
+    assert.ok(!html.includes("98765"), "sin el precio numérico");
+    assert.ok(!html.includes(money(98765)), "sin el precio formateado");
+    assert.ok(!html.includes("424242"), "sin el costo");
+  }
+});
+
+test("RF-27 detailHTML: Precio por cotizar con su texto, botón Cotizar por WhatsApp y mensaje sin precio ni costo", () => {
+  const html = detailHTML(PRE, { whatsapp: WA_NUMBER, pageUrl: "https://x.test/#/producto/p1" });
+  assert.ok(html.includes("Precio por cotizar"), "bloque de precio por cotizar");
+  assert.ok(html.includes("Este producto se consigue bajo pedido. Escríbenos para conocer el precio y el tiempo de entrega."), "texto de bajo pedido");
+  assert.ok(html.includes("Cotizar por WhatsApp"), "botón de cotización");
+  assert.ok(html.includes("Bajo pedido"), "etiqueta de disponibilidad");
+  assert.ok(html.includes("https://wa.me/525512345678?text="), "enlace wa.me");
+  assert.ok(!html.includes("98765") && !html.includes(money(98765)), "sin el precio en el HTML");
+  assert.ok(!html.includes("424242"), "sin el costo en el HTML");
+  const msg = decodeURIComponent(html.slice(html.indexOf("?text=") + 6, html.indexOf('"', html.indexOf("?text="))));
+  assert.equal(msg, 'Hola, quisiera cotizar el producto "Osito". ¿Me das precio y tiempo de entrega?\nhttps://x.test/#/producto/p1');
+  assert.ok(!msg.includes("98765") && !msg.includes("424242"), "sin precio ni costo en el mensaje");
+});
+
+test("RF-27 detailHTML sin WhatsApp: sigue Precio por cotizar y no aparece ningún importe", () => {
+  const html = detailHTML({ ...PRE, availability: "disponible" }, { whatsapp: "" });
+  assert.ok(html.includes("Precio por cotizar"));
+  assert.ok(html.includes("Este producto se consigue bajo pedido."));
+  assert.ok(!html.includes("wa.me"));
+  assert.ok(!html.includes("98765"));
+});
+
+test("RF-27 summaryHTML: · P bajo pedido solo cuando onRequest > 0", () => {
+  const conPedido = summaryHTML({ ...summaryAB(), onRequest: 2 });
+  assert.ok(conPedido.includes("2 piezas en existencia · 0 vendidas · 2 bajo pedido"), "tarjeta Productos con bajo pedido");
+  const sinPedido = summaryHTML(summaryAB());
+  assert.ok(!sinPedido.includes("bajo pedido"), "sin onRequest no se muestra");
+});
+
+test("RF-27 salesRowHTML: etiqueta Pedido solo cuando fulfillment es preorder", () => {
+  const pedido = salesRowHTML({ ...SALES_RF26[0], fulfillment: "preorder" }, SALES_CATALOGS);
+  assert.ok(pedido.includes("Pedido"), "etiqueta Pedido");
+  assert.ok(pedido.includes("sales-preorder-tag"), "clase de la etiqueta");
+  const normal = salesRowHTML(SALES_RF26[0], SALES_CATALOGS);
+  assert.ok(!normal.includes("sales-preorder-tag"), "sin etiqueta en venta normal");
+});
+
 /* ---------- catálogos públicos (RF-13) ---------- */
 
 const CATALOGS = [
@@ -432,6 +486,14 @@ test("filterDialogHTML por defecto: precios vacíos, orden reciente y sin oculta
   assert.match(html, /id="maxPrice"[^>]*value=""/);
   assert.match(html, /<option value="recent" selected>Más recientes<\/option>/);
   assert.ok(!/id="hideSold"[^>]*checked/.test(html), "checkbox sin marcar");
+});
+
+test("RF-27 filterDialogHTML: ayuda de bajo pedido bajo los campos de precio", () => {
+  const html = filterDialogHTML(DEFAULT_FILTERS);
+  const help = "Los productos bajo pedido no tienen precio y se ocultan al filtrar por precio.";
+  assert.ok(html.includes(help), "texto de ayuda");
+  assert.ok(html.indexOf('id="maxPrice"') < html.indexOf(help), "después del precio máximo");
+  assert.ok(html.indexOf(help) < html.indexOf('id="sort"'), "antes de Ordenar por");
 });
 
 /* ---------- redes sociales en el pie (RF-18) ---------- */

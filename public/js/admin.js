@@ -2,7 +2,7 @@ import { auth, authM } from "./firebase.js";
 import * as store from "./store.js";
 import { parseRoute, ADMIN_TABS } from "./router.js";
 import { summaryHTML, socialsHTML, catalogSummaryHTML, salesReportHTML } from "./views.js";
-import { validateSalePrice, summarizeSales, rangeFor, salesToCsv } from "./sales.js";
+import { validateSalePrice, validateSaleCost, summarizeSales, rangeFor, salesToCsv } from "./sales.js";
 import { summarize, summarizeByCatalog, investmentShares } from "./stats.js";
 import { escapeHtml as h, formatPrice, availabilityLabel } from "./format.js";
 import { APP } from "./config.js";
@@ -13,7 +13,7 @@ import { buildProduct } from "./product.js";
 import { normalizeWhatsapp, resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOG_ID, catalogOf, slugify, uniqueSlug, normalizeIcon, validateCatalog } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
-import { availabilityFor, normalizeStock, resolveStock } from "./stock.js";
+import { availabilityFor, normalizeStock, resolveStock, fulfillmentOf } from "./stock.js";
 import { showAlert, confirmAction, promptFields } from "./alerts.js";
 import { describeProductErrors, firstInvalidFieldId } from "./alert-model.js";
 import { missingCatalog } from "./paging.js";
@@ -454,19 +454,30 @@ function resetForm() {
   if (catalogSelect) catalogSelect.value = DEFAULT_CATALOG_ID;
   drawSlots();
   updMargin();
-  updStockPreview();
+  updPreorderFields();
 }
 function updMargin() {
   const m = margin(parsePrice(fv("price")), parsePrice(fv("cost")));
   document.getElementById("mg").textContent = m === null ? "" : `Margen: ${m}%`;
 }
 
+/* RF-27: al activar «bajo pedido» se ocultan precio, costo y existencias. */
+function updPreorderFields() {
+  const on = document.getElementById("preorder")?.checked === true;
+  if (document.getElementById("priceCostFields")) document.getElementById("priceCostFields").hidden = on;
+  if (document.getElementById("stockField")) document.getElementById("stockField").hidden = on;
+  const mg = document.getElementById("mg");
+  if (mg) mg.hidden = on;
+  updStockPreview();
+}
+
 /* RF-17: el estado público se deriva de las existencias; el admin no lo elige. */
 function updStockPreview() {
   const el = document.getElementById("stockPreview");
   if (!el) return;
+  const preorder = document.getElementById("preorder")?.checked === true;
   const stock = normalizeStock(fv("stock")) ?? 0;
-  el.textContent = `Se publicará como: ${availabilityLabel(availabilityFor(stock, editSold))}`;
+  el.textContent = `Se publicará como: ${preorder ? "Bajo pedido" : availabilityLabel(availabilityFor(stock, editSold))}`;
 }
 
 /* ---------- Inventario (RF-16): filtro y paginación en memoria ---------- */
@@ -504,11 +515,16 @@ function productRowHTML(p, catalogs, priv) {
   const catalogId = catalogOf(p);
   const catalogName = catalogs.find((c) => c.id === catalogId)?.name ?? catalogId;
   const { stock, sold } = resolveStock(p, priv?.[p.id]);
+  // RF-27: bajo pedido sin precio ni existencias; la venta siempre está habilitada.
+  const preorder = fulfillmentOf(p) === "preorder";
   const viewBtn = `<a class="btn ghost" href="#/producto/${encodeURIComponent(p.id)}">Ver</a>`;
   const editBtn = `<button type="button" class="btn ghost" data-edit="${h(p.id)}">${iconHTML("fi-rr-edit")}Editar</button>`;
-  const sellBtn = `<button type="button" class="btn ghost" data-sell="${h(p.id)}"${stock === 0 ? " disabled" : ""}>${iconHTML("fi-rr-shopping-cart")}Registrar venta</button>`;
+  const sellBtn = `<button type="button" class="btn ghost" data-sell="${h(p.id)}"${!preorder && stock === 0 ? " disabled" : ""}>${iconHTML("fi-rr-shopping-cart")}Registrar venta</button>`;
   const delBtn = `<button type="button" class="btn danger" data-del="${h(p.id)}">${iconHTML("fi-rr-trash")}Borrar</button>`;
-  return `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${formatPrice(p.price, APP)} · ${h(catalogName)} · Existencias: ${h(String(stock))} · Vendidas: ${h(String(sold))}</small></div>
+  const detail = preorder
+    ? `Precio: — · ${h(catalogName)} · Bajo pedido · Vendidas: ${h(String(sold))}`
+    : `${formatPrice(p.price, APP)} · ${h(catalogName)} · Existencias: ${h(String(stock))} · Vendidas: ${h(String(sold))}`;
+  return `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${detail}</small></div>
       <div class="arow-desktop">${viewBtn}${editBtn}${sellBtn}${delBtn}</div>
       <div class="arow-mobile">${sellBtn}<details class="row-menu"><summary class="btn ghost row-menu-toggle" aria-label="Más acciones">⋯</summary><div class="row-menu-list">${viewBtn}${editBtn}${delBtn}</div></details></div></div>`;
 }
@@ -578,36 +594,46 @@ function bindInventory(list, catalogs, priv) {
     const sellBtn = e.target.closest("[data-sell]");
     if (sellBtn) {
       const p = list.find((x) => x.id === sellBtn.dataset.sell);
+      // RF-27: bajo pedido pide precio de venta (vacío) y costo real obligatorio.
+      const preorder = Boolean(p) && fulfillmentOf(p) === "preorder";
       // RF-26: capturar el precio real cobrado (por defecto el de lista) y la nota.
       let values = null;
       let check = null;
-      let priceText = p && Number.isFinite(p.price) ? String(p.price) : "";
+      let costCheck = null;
+      let priceText = preorder ? "" : p && Number.isFinite(p.price) ? String(p.price) : "";
+      let costText = "";
+      let noteText = "";
       while (true) {
         values = await promptFields({
           type: "info",
           title: "Registrar venta",
-          message: p ? `«${p.name}» · Precio de lista: ${formatPrice(p.price, APP)}` : "Escribe el precio de venta.",
+          message: p ? (preorder ? `«${p.name}» · Bajo pedido` : `«${p.name}» · Precio de lista: ${formatPrice(p.price, APP)}`) : "Escribe el precio de venta.",
           confirmText: "Registrar venta",
           opener: sellBtn,
           fields: [
             { id: "salePrice", label: "Precio de venta", value: priceText, inputmode: "decimal", maxlength: 12, required: true },
-            { id: "note", label: "Nota (opcional)", value: "", maxlength: 140 },
+            ...(preorder ? [{ id: "unitCost", label: "Costo real", value: costText, inputmode: "decimal", maxlength: 12, required: true }] : []),
+            { id: "note", label: "Nota (opcional)", value: noteText, maxlength: 140 },
           ],
         });
         if (values === null) return;
         check = validateSalePrice(values.salePrice);
-        if (check.valid) break;
+        costCheck = preorder ? validateSaleCost(values.unitCost) : null;
+        if (check.valid && (!preorder || costCheck.valid)) break;
+        const invalid = !check.valid ? check : costCheck;
         await showAlert({
           type: "warning",
-          title: "Revisa el precio",
-          message: check.error,
+          title: preorder && check.valid ? "Revisa el costo" : "Revisa el precio",
+          message: invalid.error,
           confirmText: "Volver a intentarlo",
           opener: sellBtn,
         });
         priceText = values.salePrice ?? "";
+        costText = values.unitCost ?? "";
+        noteText = values.note ?? "";
       }
       try {
-        const ok = await store.sellOne(sellBtn.dataset.sell, { salePrice: check.value, note: values.note ?? "" });
+        const ok = preorder ? await store.sellOne(sellBtn.dataset.sell, { salePrice: check.value, note: values.note ?? "", unitCost: costCheck.value }) : await store.sellOne(sellBtn.dataset.sell, { salePrice: check.value, note: values.note ?? "" });
         if (ok) {
           currentCtx.toast(`Venta registrada por ${formatPrice(check.value, APP)}`);
           await showAdmin(currentCtx);
@@ -783,6 +809,7 @@ function bindAdmin(catalogs, list, priv) {
   });
   ["price", "cost"].forEach((id) => document.getElementById(id).addEventListener("input", updMargin));
   document.getElementById("stock").addEventListener("input", updStockPreview);
+  document.getElementById("preorder")?.addEventListener("change", updPreorderFields);
   document.getElementById("files").addEventListener("change", async (e) => {
     const input = e.target;
     const files = [...input.files];
@@ -847,11 +874,12 @@ async function editProduct(id, priv) {
   setPhotosProcessing(false);
   document.getElementById("ft").textContent = "Editar producto";
   ["name", "description"].forEach((k) => (document.getElementById(k).value = p[k] ?? ""));
-  document.getElementById("price").value = p.price;
+  document.getElementById("price").value = p.price ?? "";
   document.getElementById("cost").value = entry.cost ?? "";
   document.getElementById("stock").value = stock;
   document.getElementById("catalogId").value = catalogOf(p);
-  drawSlots(); updMargin(); updStockPreview();
+  document.getElementById("preorder").checked = fulfillmentOf(p) === "preorder";
+  drawSlots(); updMargin(); updPreorderFields();
   activateTab("crear");
   f().scrollIntoView({ behavior: "smooth" });
 }
@@ -860,7 +888,7 @@ async function onSave(e) {
   e.preventDefault();
   if (processingPhotos) return;
   const btn = document.getElementById("save");
-  const { data, cost, stock } = buildProduct({ name: fv("name"), description: fv("description"), price: fv("price"), cost: fv("cost"), stock: fv("stock"), catalogId: fv("catalogId") });
+  const { data, cost, stock } = buildProduct({ name: fv("name"), description: fv("description"), price: fv("price"), cost: fv("cost"), stock: fv("stock"), catalogId: fv("catalogId"), preorder: document.getElementById("preorder").checked });
   const photoCheck = validatePhotos(photos);
   const { valid, errors } = validateProduct({ ...data, cost, stock }, photos.length);
   if (!photoCheck.valid) errors.photos = photoCheck.error;
@@ -1061,11 +1089,17 @@ export async function showAdmin(ctx) {
       <input type="file" id="files" accept="image/*" multiple><div class="err" data-e="photos"></div>
       <label for="name">Nombre</label><input id="name" maxlength="80" enterkeyhint="next" autocomplete="off"><div class="err" data-e="name"></div>
       <label for="catalogId">Catálogo</label><select id="catalogId" enterkeyhint="next" autocomplete="off">${catalogOptions}</select><div class="err" data-e="catalogId"></div>
+      <label class="preorder-switch" for="preorder"><input type="checkbox" id="preorder"> Producto bajo pedido (sin precio ni existencias)</label>
+      <p class="hint">Sin precio ni existencias: se cotiza por WhatsApp y el costo real se captura al registrar la venta.</p>
+      <div id="priceCostFields">
       <div class="row"><div><label for="price">Precio al público (${APP.currency})</label><input id="price" inputmode="decimal" enterkeyhint="next" autocomplete="off"><div class="err" data-e="price"></div></div>
       <div><label for="cost">Precio de inversión</label><input id="cost" inputmode="decimal" enterkeyhint="next" autocomplete="off"><div class="err" data-e="cost"></div></div></div>
+      </div>
       <p id="mg" class="msg" style="padding:.3rem;text-align:left"></p>
+      <div id="stockField">
       <label for="stock">Existencias</label><input id="stock" type="number" min="0" step="1" inputmode="numeric" enterkeyhint="next" autocomplete="off" value="1">
       <div class="err" data-e="stock"></div>
+      </div>
       <p id="stockPreview" class="msg" style="padding:.3rem;text-align:left"></p>
       <label for="description">Descripción</label><textarea id="description" rows="4" maxlength="2000" enterkeyhint="next" autocomplete="off"></textarea><div class="err" data-e="description"></div>
       <p class="form-actions" style="display:flex;gap:.6rem"><button class="btn" id="save">Guardar producto</button><button type="button" class="btn ghost" id="btnClear">Limpiar</button></p>

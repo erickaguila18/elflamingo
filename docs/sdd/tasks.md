@@ -133,5 +133,11 @@
 - [x] T131 `stats.js` (`onRequest`, preorder fuera de existencias/importes/`withoutCost`, conteo por catálogo), `filters.js` (sin precio al final al ordenar en ambos sentidos) y `contact.js` (mensaje de cotización para «pedido»); pruebas de todo (RF-27)
 - [x] T132 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-27)
 
+- [x] T133 RF-27 (interfaz) en spec y plan: interruptor en Crear, fila de Inventario y diálogo de venta preorder, etiqueta «Pedido» en Ventas, «· P bajo pedido» en el Resumen, vistas públicas «Precio por cotizar»/«Cotizar por WhatsApp», ayuda en el diálogo de filtros y estilos (RF-27)
+- [x] T134 `admin.js` Crear: interruptor `#preorder` tras Catálogo (etiqueta visible y ayuda), `hidden` en precio/costo/existencias, «Se publicará como: Bajo pedido», activado al editar un preorder, `preorder` a `buildProduct`; pruebas en `tests/admin.test.js` (RF-27)
+- [x] T135 `admin.js` Inventario/Ventas: fila preorder («Bajo pedido», «Vendidas: K», «Precio: —», venta siempre habilitada), `promptFields` con precio vacío + costo real + nota validados (`validateSalePrice`/`validateSaleCost`) y `sellOne(id, { salePrice, note, unitCost })`; etiqueta «Pedido» en Ventas y «· P bajo pedido» en `summaryHTML`; pruebas (RF-27)
+- [x] T136 `views.js` público: tarjetas con «Bajo pedido» y «Precio por cotizar», detalle con ese bloque y texto, botón «Cotizar por WhatsApp», sin importes ni costo aunque haya precio numérico; ayuda en `filterDialogHTML`; pruebas en `tests/views.test.js` (RF-27)
+- [x] T137 `styles.css`: `.tag-preorder` con `--blue` legible en claro/oscuro, interruptor ≥ 44 px y etiqueta de venta; prueba en `tests/admin.test.js`; ejecutar `npm test` completo sin commit (RF-27)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

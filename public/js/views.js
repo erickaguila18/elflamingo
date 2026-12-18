@@ -61,6 +61,7 @@ export function filterDialogHTML(filters = DEFAULT_FILTERS) {
     <input id="minPrice" type="text" inputmode="decimal" value="${h(numberValue(f.minPrice))}" placeholder="Sin límite">
     <label for="maxPrice">Precio máximo</label>
     <input id="maxPrice" type="text" inputmode="decimal" value="${h(numberValue(f.maxPrice))}" placeholder="Sin límite">
+    <p class="hint">${h("Los productos bajo pedido no tienen precio y se ocultan al filtrar por precio.")}</p>
     <label for="sort">Ordenar por</label>
     <select id="sort">${SORT_OPTIONS.map(([value, label]) => `<option value="${value}"${f.sort === value ? " selected" : ""}>${label}</option>`).join("")}</select>
     <label class="check" for="hideSold"><input id="hideSold" type="checkbox"${f.hideSold ? " checked" : ""}> Ocultar vendidos</label>
@@ -160,19 +161,29 @@ export function listHTML(products, q = "") {
   if (!items.length) {
     return `<p class="msg">${products.length ? "Ningún producto coincide con tu búsqueda." : "Aún no hay productos en el catálogo."}</p>`;
   }
-  return `<section class="grid">${items.map((p) => `
+  return `<section class="grid">${items.map((p) => {
+    // RF-27: bajo pedido nunca muestra precio (ni uno numérico por error).
+    const preorder = p.fulfillment === "preorder" || p.availability === "pedido";
+    const tag = preorder
+      ? `<span class="tag tag-preorder" data-availability="pedido">${h("Bajo pedido")}</span>`
+      : p.availability !== "disponible" ? `<span class="tag">${h(availabilityLabel(p.availability))}</span>` : "";
+    return `
     <a class="tile" href="#/producto/${encodeURIComponent(p.id)}">
-      <div class="ph"><img src="${h(p.thumb)}" alt="${h(p.name)}" loading="lazy">${p.availability !== "disponible" ? `<span class="tag">${h(availabilityLabel(p.availability))}</span>` : ""}</div>
-      <h3>${h(p.name)}</h3><span class="price">${money(p.price)}</span>
-    </a>`).join("")}</section>`;
+      <div class="ph"><img src="${h(p.thumb)}" alt="${h(p.name)}" loading="lazy">${tag}</div>
+      <h3>${h(p.name)}</h3><span class="price">${preorder ? h("Precio por cotizar") : money(p.price)}</span>
+    </a>`;
+  }).join("")}</section>`;
 }
 
 export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog = null } = {}) {
   const photos = p.photos?.length ? p.photos : [p.thumb];
   // RF-12: vendido → sin botón de WhatsApp; el resto de estados siguen igual.
   const sold = p.availability === "vendido";
-  const wa = sold ? "" : contactUrl(whatsapp, p, { pageUrl, priceText: money(p.price) });
-  const waLabel = p.availability === "disponible" ? "Preguntar por WhatsApp" : "Preguntar cuándo habrá";
+  // RF-27: bajo pedido nunca muestra precio (ni uno numérico por error) y cotiza por WhatsApp.
+  const preorder = p.fulfillment === "preorder" || p.availability === "pedido";
+  const waProduct = preorder ? { ...p, availability: "pedido" } : p;
+  const wa = sold ? "" : contactUrl(whatsapp, waProduct, { pageUrl, priceText: preorder ? "" : money(p.price) });
+  const waLabel = preorder ? "Cotizar por WhatsApp" : p.availability === "disponible" ? "Preguntar por WhatsApp" : "Preguntar cuándo habrá";
   const backHref = catalog ? `#/c/${encodeURIComponent(catalog.id)}` : "#/";
   const backLabel = catalog ? `Volver a ${h(catalog.name)}` : "Volver al catálogo";
   // Iconos: fi-rr-arrow-small-left (volver) y fi-brands-whatsapp (WhatsApp).
@@ -184,8 +195,9 @@ export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog =
     </div>
     <div>
       <h1>${h(p.name)}</h1>
-      <div class="price">${money(p.price)}</div>
-      <p class="${p.availability === "disponible" ? "ok" : "bad"}">${availabilityLabel(p.availability)}</p>
+      ${preorder ? `<div class="price">${h("Precio por cotizar")}</div>
+      <p class="preorder-note">${h("Este producto se consigue bajo pedido. Escríbenos para conocer el precio y el tiempo de entrega.")}</p>` : `<div class="price">${money(p.price)}</div>`}
+      <p class="${preorder || p.availability === "disponible" ? "ok" : "bad"}">${h(preorder ? "Bajo pedido" : availabilityLabel(p.availability))}</p>
       ${sold ? `<p class="bad">Este producto ya fue vendido.</p>` : ""}
       <p class="desc">${h(p.description)}</p>
       ${wa ? `<a class="btn wa" href="${h(wa)}" target="_blank" rel="noopener">${iconHTML("fi-brands-whatsapp")}${waLabel}</a>` : ""}
@@ -226,6 +238,7 @@ export function summaryHTML(s) {
   const total = num(s?.totalProducts);
   const stockUnits = num(s?.stockUnits);
   const soldUnits = num(s?.soldUnits);
+  const onRequest = num(s?.onRequest);
   const withoutCost = num(s?.withoutCost);
   const profit = num(s?.profit);
   const realizedProfit = num(s?.realizedProfit);
@@ -244,7 +257,7 @@ export function summaryHTML(s) {
     + (hasMargin ? `<p class="summary-sub">Margen: ${h(String(marginPct))}%</p>` : "");
 
   const cards = [
-    card("Productos", h(`${total} productos`), `<p class="summary-sub">${h(`${stockUnits} piezas en existencia · ${soldUnits} vendidas`)}</p>`),
+    card("Productos", h(`${total} productos`), `<p class="summary-sub">${h(`${stockUnits} piezas en existencia · ${soldUnits} vendidas${onRequest > 0 ? ` · ${onRequest} bajo pedido` : ""}`)}</p>`),
     card("Inversión total", h(money(num(s?.investment)))),
     card("Valor de venta", h(money(num(s?.salesValue)))),
     card("Ganancia estimada", h(money(profit)), profitSub, profitClass),
@@ -383,7 +396,8 @@ export function salesRowHTML(sale, catalogs = []) {
   const voided = s.voided === true;
   const cid = catalogOf(s);
   const cell = (label, html) => `<td data-label="${h(label)}">${html}</td>`;
-  const product = `${h(String(s.productName ?? ""))}${voided ? ` <span class="sales-voided-tag">${h("Anulada")}</span>` : ""}`;
+  const preorderTag = s.fulfillment === "preorder" ? ` <span class="sales-preorder-tag">${h("Pedido")}</span>` : "";
+  const product = `${h(String(s.productName ?? ""))}${preorderTag}${voided ? ` <span class="sales-voided-tag">${h("Anulada")}</span>` : ""}`;
   const action = !voided && s.id != null && s.id !== ""
     ? `<button type="button" class="btn ghost sales-void" data-void="${h(String(s.id))}">Anular</button>`
     : "";
