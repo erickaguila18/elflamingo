@@ -37,5 +37,28 @@ service cloud.firestore {
     match /sales/{id} {
       allow read, write: if isAdmin();
     }
+
+    // Apartados (RF-29): el público solo puede crear registros válidos, sin
+    // sesión; leer, actualizar y borrar solo el admin. El id determinista
+    // productId_phone impide duplicados del mismo teléfono y producto.
+    function validReservation(id) {
+      return request.resource.data.keys().hasOnly(['productId', 'productName', 'catalogId', 'phone', 'name', 'status', 'consent', 'createdAt'])
+        && request.resource.data.keys().hasAll(['productId', 'productName', 'phone', 'status', 'consent', 'createdAt'])
+        && request.resource.data.productId is string && request.resource.data.productId.size() > 0
+        && request.resource.data.productName is string && request.resource.data.productName.size() > 0 && request.resource.data.productName.size() <= 120
+        && (!request.resource.data.keys().hasAny(['catalogId']) || (request.resource.data.catalogId is string && request.resource.data.catalogId.size() > 0 && request.resource.data.catalogId.size() <= 40))
+        && request.resource.data.phone is string && request.resource.data.phone.matches('^[0-9]+$') && request.resource.data.phone.size() >= 10 && request.resource.data.phone.size() <= 15
+        && (!request.resource.data.keys().hasAny(['name']) || (request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 60))
+        && request.resource.data.status == 'nuevo'
+        && request.resource.data.consent == true
+        && request.resource.data.createdAt == request.time
+        && id == request.resource.data.productId + '_' + request.resource.data.phone
+        && get(/databases/$(database)/documents/products/$(request.resource.data.productId)).data.availability in ['disponible', 'pedido'];
+    }
+
+    match /reservations/{id} {
+      allow create: if validReservation(id);
+      allow read, update, delete: if isAdmin();
+    }
   }
 }

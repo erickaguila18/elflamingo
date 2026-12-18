@@ -146,5 +146,21 @@
 - [x] T142 `views.js`: nota de unidades antiguas en `summaryHTML` y en las tarjetas por catálogo cuando `estimatedUnits > 0` (singular/plural, escapada); pruebas en `tests/views.test.js` (RF-28)
 - [x] T143 `admin.js` pestaña Ventas: tarjeta con «Recalcular totales de ventas» (confirmación, `recalculateSaleCounters`, toast y recálculo del Resumen; ids de `tests/ids.test.js`) y ejecutar `npm test` completo sin commit (RF-28)
 
+- [x] T144 RF-29 «Apartados» en spec y plan (colección `reservations` con id determinista `productId_phone`, público solo crea, admin lee/actualiza/borra, criterios) y ADR 0014 (id determinista y solo crear para el público; sin límite por IP y sin notificación push sin servidor) (RF-29)
+- [x] T145 Módulo `reservations.js` con pruebas en `tests/reservations.test.js` (`RESERVATION_STATUSES`, `statusLabel`, `normalizePhone`, `reservationId`, `canReserve`, `validateReservationInput`, `buildReservation`, `groupByProduct`, `countNew`, `waLinkForPhone`, `allowReservation`, `reservationErrorMessage`; formatos de teléfono, ceros iniciales, nombre largo, agrupación, límite por sesión con storage falso y storage que lanza) (RF-29)
+- [x] T146 `config.js` (`APP.defaultCountryCode = "52"`) y `store.js` con `createReservation`, `listReservations`, `updateReservationStatus`, `deleteReservation`, `deleteClosedReservations` y `watchNewReservations`; pruebas en `tests/store.test.js` con el mismo estilo de simulación (RF-29)
+- [x] T147 `firestore.rules`: función `validReservation(id)` y regla `match /reservations/{id}` (crear público validado; leer/actualizar/borrar solo admin) y casos en `tests/rules/firestore.rules.test.js` para cada criterio (RF-29)
+- [x] T148 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-29)
+
+- [x] T149 RF-30 «Apartar desde el detalle» en spec y plan (botón en el detalle con `canReserve`, ventana con aviso, validación y re-pregunta, límite por sesión, éxito con WhatsApp de la tienda, error con `reservationErrorMessage`, barra móvil lado a lado) (RF-30)
+- [x] T150 `views.js`: botón `#reserveBtn` (`data-product-id`) en `detailHTML` cuando `canReserve(p)`, «Pedirlo» si es pedido; pruebas en `tests/views.test.js` (presente en disponible y pedido, ausente en agotado y vendido, textos y escape de datos del usuario) (RF-30)
+- [x] T151 `alert-model.js` + `alerts.js`: conservar y pintar `autocomplete` válido por campo (p. ej. `tel`); pruebas en `tests/alert-model.test.js` (RF-30)
+- [x] T152 `app.js` `showDetail`: flujo completo de apartado con `promptFields`/`showAlert`, `validateReservationInput`, `allowReservation`, `store.createReservation`, `waLinkForPhone` y el WhatsApp resuelto, deshabilitando el botón al guardar; `styles.css`: botón Apartar secundario de ≥44 px y barra inferior móvil con dos botones iguales; pruebas de origen en `tests/app.test.js`; ejecutar `npm test` completo sin commit (RF-30)
+
+- [x] T153 RF-31 «Apartados en el panel» en spec y plan (pestaña Apartados con filtro y agrupación, acciones por apartado, avisos con listener e insignias, etiqueta en Inventario y menú móvil «Más») (RF-31)
+- [x] T154 `router.js`: `"apartados"` en `ADMIN_TABS`; actualizar `tests/router.test.js` (RF-31)
+- [x] T155 `views.js`: `reservationsHTML`, `reservationRowHTML` y `newReservationsBadgeHTML` con pruebas en `tests/views.test.js` (agrupación, estados, escape de nombre y producto, enlaces `tel:` y WhatsApp, insignia) (RF-31)
+- [x] T156 `admin.js`: pestaña Apartados (carga con `listReservations`, filtro por estado, Contactado/Cerrar con `updateReservationStatus`, Borrar y Borrar cerrados con confirmación, «Registrar venta» reutilizando el flujo de venta y cerrando el apartado si se concreta, menú móvil «Más») y `app.js`: listener de nuevos con insignias en «Panel» y la pestaña, toast de llegada y cancelación al cerrar sesión; `styles.css` para tarjetas, insignias y la barra móvil con «Más»; pruebas de origen en `tests/admin.test.js` y `tests/app.test.js`; ejecutar `npm test` completo sin commit (RF-31)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

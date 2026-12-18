@@ -7,6 +7,7 @@ const TS = "__SERVER_TIMESTAMP__"; // centinela de serverTimestamp()
 let calls = [];
 let queries = [];
 let docs = {};
+let snapshotListeners = [];
 
 const refPath = (s) => (typeof s === "string" ? s : s.path);
 const collection = (_db, ...segs) => ({ path: segs.map(refPath).join("/") });
@@ -85,6 +86,15 @@ const fakeTx = {
   set: (...a) => calls.push(["tx.set", ...a]),
 };
 
+const onSnapshot = (q, cb) => {
+  const listener = { q, cb };
+  snapshotListeners.push(listener);
+  return () => {
+    snapshotListeners = snapshotListeners.filter((l) => l !== listener);
+    calls.push(["unsubscribe", q]);
+  };
+};
+
 const firestoreStub = {
   collection,
   doc,
@@ -94,7 +104,13 @@ const firestoreStub = {
   },
   getDoc: async (ref) => snapshot(ref),
   getCountFromServer: async (ref) => ({ data: () => ({ count: readDocs(ref).length }) }),
-  setDoc: async () => {},
+  setDoc: async (...a) => { calls.push(["setDoc", ...a]); },
+  updateDoc: async (...a) => {
+    calls.push(["updateDoc", ...a]);
+    if (Object.prototype.hasOwnProperty.call(docs, a[0].path)) docs[a[0].path] = { ...docs[a[0].path], ...a[1] };
+  },
+  deleteDoc: async (...a) => { calls.push(["deleteDoc", ...a]); delete docs[a[0].path]; },
+  onSnapshot,
   writeBatch: () => fakeBatch(),
   runTransaction: async (_db, fn) => fn(fakeTx),
   query,
@@ -116,7 +132,9 @@ await mock.module(new URL("../public/js/firebase.js", import.meta.url).href, {
 
 const store = await import("../public/js/store.js");
 
-const reset = (initial = {}) => { calls = []; queries = []; docs = { ...initial }; };
+const reset = (initial = {}) => { calls = []; queries = []; docs = { ...initial }; snapshotListeners = []; };
+// Dispara los listeners de onSnapshot con los documentos simulados actuales.
+const emitSnapshots = () => { for (const l of [...snapshotListeners]) l.cb({ docs: readDocs(l.q) }); };
 const writes = () => calls.filter((c) => c[0] === "tx.set");
 const PRODUCT_KEYS = ["availability", "updatedAt"];
 
@@ -666,4 +684,170 @@ test("recalculateSaleCounters: sin ventas ni totales previos no escribe nada", a
   reset({ "products_private/a": { cost: 60, stock: 1, sold: 0 } });
   assert.deepEqual(await store.recalculateSaleCounters(), { updated: 0 });
   assert.equal(calls.filter((c) => c[0] === "set").length, 0);
+});
+
+/* ---------- RF-29: apartados ---------- */
+
+test("createReservation: escribe en reservations/<productId>_<phone> con buildReservation y createdAt del servidor", async () => {
+  reset();
+  const id = await store.createReservation(
+    { id: "p1", name: "  Bolsa artesanal  ", catalogId: "perfumes", availability: "disponible" },
+    { phone: "55 1234 5678", name: "  Ana  " },
+  );
+  assert.equal(id, "p1_5512345678");
+  const sets = calls.filter((c) => c[0] === "setDoc");
+  assert.equal(sets.length, 1);
+  assert.equal(sets[0][1].path, "reservations/p1_5512345678");
+  assert.deepEqual(sets[0][2], {
+    productId: "p1",
+    productName: "Bolsa artesanal",
+    catalogId: "perfumes",
+    phone: "5512345678",
+    name: "Ana",
+    status: "nuevo",
+    consent: true,
+    createdAt: TS,
+  });
+  assert.equal(sets[0].length, 3, "setDoc sin opciones");
+});
+
+test("createReservation: sin nombre no incluye name y el catálogo sale de catalogOf aunque sea pedido", async () => {
+  reset();
+  const id = await store.createReservation(
+    { id: "p2", name: "Único", availability: "pedido" },
+    { phone: "+52 (55) 1234-5678", name: "   " },
+  );
+  assert.equal(id, "p2_525512345678");
+  const data = calls.find((c) => c[0] === "setDoc")[2];
+  assert.deepEqual(data, {
+    productId: "p2",
+    productName: "Único",
+    catalogId: "juguetes",
+    phone: "525512345678",
+    status: "nuevo",
+    consent: true,
+    createdAt: TS,
+  });
+  assert.ok(!("name" in data));
+});
+
+test("listReservations: ordena por createdAt desc, limita y trae solo reservations", async () => {
+  reset({
+    "reservations/p1_551": { productId: "p1", createdAt: 1 },
+    "reservations/p1_552": { productId: "p1", createdAt: 3 },
+    "reservations/p2_553": { productId: "p2", createdAt: 2 },
+    "products/p1": { name: "No entra", createdAt: 99 },
+  });
+
+  const items = await store.listReservations({ limit: 2 });
+  assert.equal(queries.at(-1).path, "reservations");
+  assert.deepEqual(constraint("orderBy")?.args, ["createdAt", "desc"]);
+  assert.equal(constraint("limit")?.n, 2);
+  assert.deepEqual(items.map((r) => r.id), ["p1_552", "p2_553"]);
+  assert.equal(items[0].productId, "p1");
+});
+
+test("listReservations: el límite por defecto es 200", async () => {
+  reset({ "reservations/p1_551": { productId: "p1", createdAt: 1 } });
+  const items = await store.listReservations();
+  assert.equal(constraint("limit")?.n, 200);
+  assert.equal(items.length, 1);
+});
+
+test("updateReservationStatus: actualiza con updateDoc solo el status", async () => {
+  reset({ "reservations/p1_5512345678": { productId: "p1", status: "nuevo" } });
+  assert.equal(await store.updateReservationStatus("p1_5512345678", "contactado"), true);
+  const updates = calls.filter((c) => c[0] === "updateDoc");
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0][1].path, "reservations/p1_5512345678");
+  assert.deepEqual(updates[0][2], { status: "contactado" });
+  assert.equal(docs["reservations/p1_5512345678"].status, "contactado");
+  for (const status of ["nuevo", "cerrado"]) {
+    assert.equal(await store.updateReservationStatus("p1_5512345678", status), true, status);
+  }
+});
+
+test("updateReservationStatus: estado inválido devuelve false sin escribir", async () => {
+  reset({ "reservations/p1_5512345678": { productId: "p1", status: "nuevo" } });
+  assert.equal(await store.updateReservationStatus("p1_5512345678", "archivado"), false);
+  assert.equal(await store.updateReservationStatus("p1_5512345678", ""), false);
+  assert.equal(await store.updateReservationStatus("p1_5512345678", undefined), false);
+  assert.equal(await store.updateReservationStatus("p1_5512345678", null), false);
+  assert.equal(calls.length, 0);
+  assert.equal(docs["reservations/p1_5512345678"].status, "nuevo");
+});
+
+test("deleteReservation: borra con deleteDoc el documento indicado", async () => {
+  reset({ "reservations/p1_5512345678": { productId: "p1", status: "cerrado" } });
+  assert.equal(await store.deleteReservation("p1_5512345678"), true);
+  const deletes = calls.filter((c) => c[0] === "deleteDoc");
+  assert.equal(deletes.length, 1);
+  assert.equal(deletes[0][1].path, "reservations/p1_5512345678");
+  assert.ok(!("reservations/p1_5512345678" in docs));
+});
+
+test("deleteClosedReservations: borra solo los cerrados y devuelve cuántos", async () => {
+  reset({
+    "reservations/p1_551": { productId: "p1", status: "cerrado" },
+    "reservations/p1_552": { productId: "p1", status: "nuevo" },
+    "reservations/p2_553": { productId: "p2", status: "contactado" },
+    "reservations/p2_554": { productId: "p2", status: "cerrado" },
+  });
+  assert.equal(await store.deleteClosedReservations(), 2);
+  assert.deepEqual(constraint("where")?.args, ["status", "==", "cerrado"]);
+  const deletes = calls.filter((c) => c[0] === "delete");
+  assert.deepEqual(deletes.map((c) => c[1].path).sort(), ["reservations/p1_551", "reservations/p2_554"]);
+  assert.equal(calls.filter((c) => c[0] === "commit").length, 1);
+});
+
+test("deleteClosedReservations: escribe en tandas de 400", async () => {
+  const initial = {};
+  for (let i = 0; i < 401; i++) initial[`reservations/p${i}_55`] = { productId: `p${i}`, status: "cerrado" };
+  reset(initial);
+  assert.equal(await store.deleteClosedReservations(), 401);
+  assert.equal(calls.filter((c) => c[0] === "delete").length, 401);
+  assert.equal(calls.filter((c) => c[0] === "commit").length, 2);
+});
+
+test("deleteClosedReservations: sin cerrados no escribe nada", async () => {
+  reset({ "reservations/p1_551": { productId: "p1", status: "nuevo" } });
+  assert.equal(await store.deleteClosedReservations(), 0);
+  assert.equal(calls.filter((c) => c[0] === "delete").length, 0);
+  assert.equal(calls.filter((c) => c[0] === "commit").length, 0);
+});
+
+test("watchNewReservations: where status nuevo con limit 100 y sin orderBy; added solo tras el primer snapshot", async () => {
+  reset({
+    "reservations/p1_551": { productId: "p1", phone: "551", status: "nuevo" },
+    "reservations/p1_552": { productId: "p1", phone: "552", status: "contactado" },
+  });
+
+  const events = [];
+  const unsubscribe = store.watchNewReservations((e) => events.push(e));
+  assert.equal(typeof unsubscribe, "function", "devuelve la función para cancelar");
+  assert.equal(queries.at(-1).path, "reservations");
+  assert.deepEqual(constraint("where")?.args, ["status", "==", "nuevo"]);
+  assert.equal(constraint("limit")?.n, 100);
+  assert.equal(constraint("orderBy"), undefined, "sin orderBy");
+
+  emitSnapshots();
+  assert.equal(events.length, 1);
+  assert.deepEqual(events[0].items.map((r) => r.id), ["p1_551"], "solo los nuevo");
+  assert.deepEqual(events[0].added, [], "el primer snapshot no marca añadidos");
+
+  docs["reservations/p2_553"] = { productId: "p2", phone: "553", status: "nuevo" };
+  emitSnapshots();
+  assert.equal(events.length, 2);
+  assert.deepEqual(events[1].items.map((r) => r.id), ["p1_551", "p2_553"]);
+  assert.deepEqual(events[1].added, [{ id: "p2_553", productId: "p2", phone: "553", status: "nuevo" }]);
+
+  emitSnapshots();
+  assert.equal(events.length, 3);
+  assert.deepEqual(events[2].added, [], "sin cambios no hay añadidos");
+
+  unsubscribe();
+  assert.equal(calls.filter((c) => c[0] === "unsubscribe").length, 1);
+  docs["reservations/p2_554"] = { productId: "p2", phone: "554", status: "nuevo" };
+  emitSnapshots();
+  assert.equal(events.length, 3, "cancelada la suscripción ya no avisa");
 });

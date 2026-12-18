@@ -195,9 +195,51 @@
     - Al anular esa venta, desaparece de los totales del corte, la fila queda tachada con «Anulada» y la pieza vuelve al inventario (`stock` +1, `sold` −1).
     - Al cambiar el periodo, la pestaña consulta únicamente el rango nuevo (sin reutilizar ventas del periodo anterior) y, si el rango supera las 500 ventas, muestra el aviso del límite.
 
+- **RF-29 Apartados**: un visitante sin iniciar sesión puede crear el apartado de un producto disponible o bajo pedido (availability `"disponible"` o `"pedido"`); al crear un apartado el producto sigue disponible (no se descuenta ni se reserva la unidad para nadie más: otros teléfonos pueden apartar el mismo producto).
+  - El registro vive en `reservations/{productId}_{teléfono}` con: `productId`, `productName`, `catalogId` (opcional), `phone` (solo dígitos, de 10 a 15), `name` (opcional, máximo 60 caracteres), `status` (`"nuevo"` al crear), `consent` (`true`) y `createdAt` (hora del servidor).
+  - El público solo puede crear (nunca leer, listar, actualizar ni borrar); el id debe ser `productId + "_" + phone`, lo que impide duplicados del mismo teléfono y producto; solo se aceptan esos campos; el producto debe existir y tener `availability` `"disponible"` o `"pedido"`; el admin puede leer, actualizar y borrar.
+  - Estados: `nuevo`, `contactado`, `cerrado`.
+  - La lógica pura vive en `reservations.js` (sin DOM ni Firebase): `RESERVATION_STATUSES`, `statusLabel`, `normalizePhone`, `reservationId`, `canReserve`, `validateReservationInput`, `buildReservation`, `groupByProduct`, `countNew`, `waLinkForPhone`, `allowReservation` (límite por sesión en `storage` con la clave `elflamingo.reservations`) y `reservationErrorMessage`. En `store.js`: `createReservation`, `listReservations`, `updateReservationStatus`, `deleteReservation`, `deleteClosedReservations` y `watchNewReservations`.
+  - Límites aceptados (ver ADR 0014): no hay límite por IP (en el plan Spark no hay servidor que lo cuente por IP; el límite por sesión del navegador es solo una ayuda) y no hay notificación push al admin sin servidor (sin Cloud Functions no hay a quién avisar en el momento en que llega un apartado).
+  - Criterios:
+    - Crear un apartado con datos válidos funciona (visitante sin sesión, producto disponible; también con producto bajo pedido) y el registro queda con `status` `"nuevo"`, `consent` `true` y `createdAt` del servidor.
+    - Un segundo apartado del mismo teléfono y producto se rechaza (el id determinista ya existe y el público no puede actualizar).
+    - Se rechazan: teléfono inválido, campo extra, id que no coincide con `productId + "_" + phone`, estado distinto de `"nuevo"`, `consent` distinto de `true`, `createdAt` que no sea la hora del servidor, y producto vendido, agotado o inexistente.
+    - El visitante no puede leer ni listar `reservations`; un usuario autenticado que no es admin tampoco. El admin puede leer, listar, actualizar (solo estados válidos) y borrar.
+
+- **RF-30 Apartar desde el detalle**: en el detalle de un producto con `canReserve` (RF-29) se muestra un botón «Apartar» (en los productos bajo pedido, «Pedirlo»); los productos agotados o vendidos no muestran el botón.
+  - Al pulsarlo se abre una ventana (`promptFields` de `alerts.js`) con Teléfono (`inputmode` `tel`, `autocomplete` `tel`, obligatorio) y Nombre (opcional), con este texto de aviso: «Usaremos tu teléfono solo para contactarte sobre este producto. Al continuar aceptas que te contactemos por este medio.» y el botón «Apartar».
+  - Si el teléfono es inválido se muestra el error y se vuelve a pedir (sin guardar nada). Se respeta el límite de 5 apartados por hora y por navegador (`allowReservation`); al alcanzarlo se avisa y no se guarda.
+  - Al guardar con éxito aparece una alerta de éxito: «Listo, apartamos «<producto>» para ti. Te contactaremos pronto.» con los botones «Avisar por WhatsApp» (abre el chat de la tienda con el mensaje `Hola, aparté "<producto>". Mi teléfono: <teléfono>` si hay número de WhatsApp resuelto; si no hay número, solo «Aceptar») y «Cerrar».
+  - Si falla al guardar se muestra una alerta de advertencia con `reservationErrorMessage`. El botón se deshabilita mientras guarda.
+  - Presentación: `detailHTML` pinta el botón (`id="reserveBtn"`, `data-product-id`) cuando `canReserve(p)`; en móvil, la barra fija inferior del detalle muestra el botón de WhatsApp y el de Apartar lado a lado.
+  - Criterios:
+    - Dado un producto disponible, el detalle muestra «Apartar»; dado uno bajo pedido, «Pedirlo»; dados uno agotado o uno vendido, ninguno muestra el botón.
+    - Al pulsar el botón se pide el teléfono (con el aviso de uso y «Apartar»); con un teléfono inválido se muestra el error y se vuelve a pedir sin crear el apartado.
+    - Con datos válidos se crea el apartado (`store.createReservation`), el botón se deshabilita mientras guarda, y aparece la alerta de éxito con «Listo, apartamos «<producto>» para ti. Te contactaremos pronto.».
+    - Con número de WhatsApp resuelto, la alerta de éxito ofrece «Avisar por WhatsApp» y «Cerrar», y el enlace lleva el mensaje `Hola, aparté "<producto>". Mi teléfono: <teléfono>` al número de la tienda; sin número, solo «Aceptar».
+    - Si el guardado falla, se muestra una alerta de advertencia con el mensaje de `reservationErrorMessage`; si se alcanzó el límite por sesión, se avisa y no se crea el apartado.
+    - En móvil (≤760 px) la barra inferior fija muestra WhatsApp y Apartar lado a lado, cada uno de al menos 44 px; en escritorio el botón Apartar es secundario al de WhatsApp.
+
+- **RF-31 Apartados en el panel**: el panel admin tiene una pestaña «Apartados» (`#/admin/apartados`) para gestionar los apartados de RF-29.
+  - Filtro de estado (Nuevos, Contactados, Cerrados, Todos), por defecto Nuevos. Los apartados se agrupan por producto con «N interesados»; cada apartado muestra nombre (si hay), teléfono con enlace `tel:`, fecha y hora local, estado y acciones: «WhatsApp» (`waLinkForPhone` con el texto `Hola, te escribo de <nombre del sitio> sobre tu apartado de "<producto>"`), «Contactado», «Cerrar», «Registrar venta» (reutiliza el flujo de venta existente para ese producto y, si se concreta, marca el apartado como cerrado) y «Borrar» (con confirmación). Hay un botón «Borrar cerrados» con confirmación.
+  - Avisos: con sesión de admin, un listener en vivo (`watchNewReservations`) cuenta los apartados nuevos y muestra una insignia con el número en la pestaña Apartados y en el enlace «Panel»; cuando llega uno nuevo (después de la carga inicial) aparece una alerta tipo toast «Nuevo apartado: <producto>». El listener se cancela al cerrar sesión.
+  - En el Inventario, cada producto con apartados nuevos muestra la etiqueta «N apartado(s)».
+  - En móvil, la barra inferior muestra Resumen, Crear, Inventario y Apartados, y un botón «Más» que abre una hoja con Catálogos, Ventas y Sitio; la pestaña activa sigue resaltada aunque esté dentro de «Más».
+  - Presentación: las funciones de HTML de la lista agrupada y las filas viven en `views.js` (`reservationsHTML`, `reservationRowHTML`, `newReservationsBadgeHTML`); todo texto dinámico por `escapeHtml`. En `app.js`, el listener arranca con la sesión admin (`onAuthStateChanged`) y se cancela al salir; el conteo de la insignia viene del listener, no de `listReservations`.
+  - Criterios:
+    - Dada la ruta `#/admin/apartados`, el panel abre la pestaña Apartados con el filtro en Nuevos; al cambiarlo se muestran los apartados de ese estado (o todos con «Todos»).
+    - Los apartados aparecen agrupados por producto con «N interesado(s)»; cada uno muestra nombre si hay, teléfono `tel:`, fecha y hora local, estado y las acciones de la spec.
+    - «Contactado» y «Cerrar» cambian el estado con `updateReservationStatus`; «Borrar» pide confirmación y borra con `deleteReservation`; «Borrar cerrados» pide confirmación y borra con `deleteClosedReservations`.
+    - «WhatsApp» abre el chat con el teléfono del interesado y el mensaje `Hola, te escribo de <nombre del sitio> sobre tu apartado de "<producto>"`.
+    - «Registrar venta» reutiliza el flujo de venta del producto (con su precio/costo según el tipo); solo si la venta se concreta, el apartado pasa a «cerrado».
+    - Con sesión admin, la insignia muestra el número de apartados nuevos en la pestaña Apartados y en el enlace «Panel»; un apartado que llega tras la carga inicial se anuncia con el toast «Nuevo apartado: <producto>»; al cerrar sesión el listener se cancela y la insignia desaparece.
+    - Un producto con apartados nuevos muestra «N apartado(s)» en el Inventario; sin apartados nuevos, ninguna etiqueta.
+    - En móvil la barra inferior muestra Resumen, Crear, Inventario y Apartados, más «Más» con Catálogos, Ventas y Sitio en una hoja; si la pestaña activa está en «Más», el botón «Más» queda resaltado.
+
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
-- Dado el conjunto de reglas de `firestore.rules`, cuando se ejecutan `tests/rules/firestore.rules.test.js` con el emulador (`npm run test:rules`), entonces el visitante y un usuario autenticado no admin solo leen el catálogo público y no escriben nada, el admin lee y escribe todas las colecciones, y una colección desconocida niega lectura y escritura a todos; el visitante tampoco puede listar `products_private` con una consulta (RF-06, ADR 0010).
+- Dado el conjunto de reglas de `firestore.rules`, cuando se ejecutan `tests/rules/firestore.rules.test.js` con el emulador (`npm run test:rules`), entonces el visitante y un usuario autenticado no admin solo leen el catálogo público y no escriben nada salvo crear reservas válidas (RF-29), el admin lee y escribe todas las colecciones, y una colección desconocida niega lectura y escritura a todos; el visitante tampoco puede listar `products_private` con una consulta (RF-06, ADR 0010).
 - Dado el formulario con 0 o 5 fotos, cuando guarda, entonces ve un error y no se escribe nada (RF-04).
 - Dado precio ≤ 0 o nombre < 2 caracteres, entonces se bloquea el guardado con mensaje claro.
 - Dado un nombre con `<script>`, entonces se muestra como texto (sin ejecutarse).
@@ -289,6 +331,23 @@
 - Dado el periodo «Hoy» con ventas, cuando el admin cambia a «Ayer», entonces la pestaña vuelve a consultar solo el rango de ayer y muestra únicamente esas ventas (RF-26).
 - Dados los productos A, B y C del criterio de RF-28, entonces el Resumen muestra inversión 530, valor de venta 790, ganancia 260, realizada con ventas reales 170, realizada estimada 50, por realizar 40, margen 32,9 %, 1 pieza en existencia, 4 piezas vendidas, 1 unidad antigua y 1 bajo pedido (RF-28).
 - Dadas las mismas ventas registradas con costo, entonces la suma de `realizedFromSales` del Resumen coincide con la ganancia del corte de caja; al anular una venta, los cuatro totales del producto la restan sin quedar por debajo de 0; tras «Recalcular totales de ventas», los totales guardados son exactamente los que salen de los registros no anulados de `sales` (RF-28).
+
+- Dado un visitante sin sesión y un producto con `availability` `disponible` o `pedido`, entonces puede crear `reservations/{productId}_{phone}` con los campos de RF-29, `status` `nuevo`, `consent` `true` y `createdAt` del servidor, y el producto sigue disponible.
+- Dado un segundo apartado del mismo teléfono y producto, entonces Firestore lo rechaza.
+- Dados teléfono inválido, campo extra, id que no coincide, estado distinto de `nuevo`, `consent` distinto de `true`, `createdAt` que no sea la hora del servidor, o producto vendido, agotado o inexistente, entonces la creación se rechaza.
+- Dado un visitante sin sesión o un usuario autenticado que no es admin, entonces no puede leer ni listar `reservations`; el admin puede leer, actualizar y borrar.
+
+- Dado el detalle de un producto disponible, entonces muestra el botón «Apartar»; dado uno bajo pedido, «Pedirlo»; dados uno agotado o uno vendido, entonces no hay botón de apartado (RF-30).
+- Dado el detalle con el botón de apartado, al pulsarlo se abre la ventana con Teléfono (`inputmode` `tel`, `autocomplete` `tel`, obligatorio), Nombre opcional y el aviso «Usaremos tu teléfono solo para contactarte sobre este producto. Al continuar aceptas que te contactemos por este medio.», y el botón «Apartar» (RF-30).
+- Dado un teléfono inválido al apartar, entonces se muestra el error y se vuelve a pedir sin crear ningún apartado; con datos válidos se crea con `store.createReservation` (botón deshabilitado mientras guarda) y aparece «Listo, apartamos «<producto>» para ti. Te contactaremos pronto.» (RF-30).
+- Dada una alerta de éxito con número de WhatsApp resuelto, entonces ofrece «Avisar por WhatsApp» (mensaje `Hola, aparté "<producto>". Mi teléfono: <teléfono>` al número de la tienda) y «Cerrar»; sin número, solo «Aceptar» (RF-30).
+- Dado un fallo al guardar el apartado, entonces se muestra una alerta de advertencia con `reservationErrorMessage`; alcanzado el límite de sesión, se avisa sin guardar (RF-30).
+- Dado el detalle en móvil, entonces la barra inferior fija muestra WhatsApp y Apartar lado a lado, cada uno de al menos 44 px (RF-30).
+
+- Dada la pestaña Apartados (`#/admin/apartados`) del panel, entonces abre con el filtro en Nuevos, agrupa por producto con «N interesado(s)» y cada apartado muestra nombre si hay, teléfono `tel:`, fecha y hora local, estado y acciones WhatsApp, Contactado, Cerrar, Registrar venta y Borrar (RF-31).
+- Dados los botones de un apartado, entonces «Contactado»/«Cerrar» cambian el estado, «Borrar» y «Borrar cerrados» piden confirmación antes de borrar, «WhatsApp» lleva el mensaje `Hola, te escribo de <nombre del sitio> sobre tu apartado de "<producto>"`, y «Registrar venta» reutiliza el flujo de venta del producto y solo si se concreta marca el apartado como cerrado (RF-31).
+- Dada una sesión de admin, entonces el listener en vivo cuenta los apartados nuevos en una insignia de la pestaña Apartados y del enlace «Panel», anuncia cada llegada tras la carga inicial con «Nuevo apartado: <producto>» y se cancela al cerrar sesión (RF-31).
+- Dado un producto con apartados nuevos en el Inventario, entonces muestra «N apartado(s)»; dado el panel en móvil, la barra inferior muestra Resumen, Crear, Inventario y Apartados y «Más» abre la hoja con Catálogos, Ventas y Sitio, con la pestaña activa resaltada aunque esté dentro de «Más» (RF-31).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins.

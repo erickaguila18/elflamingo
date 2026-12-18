@@ -114,6 +114,7 @@ function render(a) {
     input.setAttribute("aria-label", field.label);
     input.value = field.value;
     if (field.inputmode) input.setAttribute("inputmode", field.inputmode);
+    if (field.autocomplete) input.setAttribute("autocomplete", field.autocomplete);
     if (field.maxlength !== null) input.maxLength = field.maxlength;
     input.required = field.required;
     label.appendChild(input);

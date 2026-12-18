@@ -11,6 +11,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  serverTimestamp,
   setDoc,
 } from "firebase/firestore";
 
@@ -37,7 +38,10 @@ const adminDb = () => testEnv.authenticatedContext(ADMIN_UID).firestore();
 async function seed() {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
-    await setDoc(doc(db, "products", "p1"), { name: "Producto 1", price: 10 });
+    await setDoc(doc(db, "products", "p1"), { name: "Producto 1", price: 10, availability: "disponible" });
+    await setDoc(doc(db, "products", "ppedido"), { name: "Producto pedido", availability: "pedido" });
+    await setDoc(doc(db, "products", "pvendido"), { name: "Producto vendido", availability: "vendido" });
+    await setDoc(doc(db, "products", "pagotado"), { name: "Producto agotado", availability: "agotado" });
     await setDoc(doc(db, "products", "p1", "photos", "0"), { data: "foto", order: 0 });
     await setDoc(doc(db, "products_private", "p1"), { cost: 5, stock: 1, sold: 0 });
     await setDoc(doc(db, "site", "contact"), { whatsapp: "5215512345678" });
@@ -48,6 +52,14 @@ async function seed() {
       order: 1,
     });
     await setDoc(doc(db, "sales", "s1"), { productId: "p1", salePrice: 500, unitCost: 400, profit: 100, voided: false });
+    await setDoc(doc(db, "reservations", "p1_5500000000"), {
+      productId: "p1",
+      productName: "Producto 1",
+      phone: "5500000000",
+      status: "nuevo",
+      consent: true,
+      createdAt: serverTimestamp(),
+    });
     await setDoc(doc(db, "otra", "x"), { name: "Desconocida" });
   });
 }
@@ -113,6 +125,33 @@ async function assertPrivateDenied(db, label) {
     deleteDoc(doc(db, "products_private", "p1")),
     `${label}: borrar products_private`,
   );
+}
+
+// RF-29: apartado válido tal como lo escribe store.js (createdAt del servidor).
+function validReservationData(overrides = {}) {
+  return {
+    productId: "p1",
+    productName: "Producto 1",
+    catalogId: "juguetes",
+    phone: "5512345678",
+    name: "Ana",
+    status: "nuevo",
+    consent: true,
+    createdAt: serverTimestamp(),
+    ...overrides,
+  };
+}
+
+const SEEDED_RESERVATION = "p1_5500000000";
+
+async function assertReservationsReadDenied(db, label) {
+  await assertFails(getDoc(doc(db, "reservations", SEEDED_RESERVATION)), `${label}: leer reservations/${SEEDED_RESERVATION}`);
+  await assertFails(getDocs(collection(db, "reservations")), `${label}: listar reservations`);
+  await assertFails(
+    setDoc(doc(db, "reservations", SEEDED_RESERVATION), { status: "contactado" }, { merge: true }),
+    `${label}: actualizar reservations`,
+  );
+  await assertFails(deleteDoc(doc(db, "reservations", SEEDED_RESERVATION)), `${label}: borrar reservations`);
 }
 
 async function assertSalesDenied(db, label) {
@@ -184,6 +223,58 @@ describeRules("reglas de Firestore", () => {
     it("no puede leer, listar ni escribir sales (RF-25)", async () => {
       await assertSalesDenied(visitorDb(), "visitante");
     });
+
+    it("puede crear un apartado válido de un producto disponible (RF-29)", async () => {
+      const db = visitorDb();
+      await assertSucceeds(setDoc(doc(db, "reservations", "p1_5512345678"), validReservationData()));
+    });
+
+    it("puede crear un apartado válido de un producto bajo pedido, sin name ni catalogId (RF-29)", async () => {
+      const db = visitorDb();
+      const data = validReservationData({ productId: "ppedido", productName: "Producto pedido", phone: "5512345678" });
+      delete data.name;
+      delete data.catalogId;
+      await assertSucceeds(setDoc(doc(db, "reservations", "ppedido_5512345678"), data));
+    });
+
+    it("un segundo apartado del mismo teléfono y producto se rechaza (RF-29)", async () => {
+      const db = visitorDb();
+      await assertSucceeds(setDoc(doc(db, "reservations", "p1_5512345678"), validReservationData()));
+      await assertFails(setDoc(doc(db, "reservations", "p1_5512345678"), validReservationData()));
+    });
+
+    it("rechaza apartados inválidos (RF-29)", async () => {
+      const db = visitorDb();
+      const sinConsent = validReservationData({ phone: "5512000010" });
+      delete sinConsent.consent;
+      const sinCreatedAt = validReservationData({ phone: "5512000011" });
+      delete sinCreatedAt.createdAt;
+      const casos = [
+        ["teléfono corto", "p1_55123", validReservationData({ phone: "55123" })],
+        ["teléfono con letras", "p1_551234567a", validReservationData({ phone: "551234567a" })],
+        ["teléfono de 16 dígitos", "p1_5512345678901234", validReservationData({ phone: "5512345678901234" })],
+        ["campo extra", "p1_5512000001", validReservationData({ phone: "5512000001", extra: 1 })],
+        ["id que no coincide", "p1_5512000002", validReservationData({ phone: "5512000003" })],
+        ["estado distinto de nuevo", "p1_5512000004", validReservationData({ phone: "5512000004", status: "contactado" })],
+        ["consent false", "p1_5512000005", validReservationData({ phone: "5512000005", consent: false })],
+        ["sin consent", "p1_5512000010", sinConsent],
+        ["createdAt del cliente", "p1_5512000006", validReservationData({ phone: "5512000006", createdAt: "2026-01-01T00:00:00Z" })],
+        ["sin createdAt", "p1_5512000011", sinCreatedAt],
+        ["producto vendido", "pvendido_5512000007", validReservationData({ productId: "pvendido", phone: "5512000007" })],
+        ["producto agotado", "pagotado_5512000008", validReservationData({ productId: "pagotado", phone: "5512000008" })],
+        ["producto inexistente", "pX_5512000009", validReservationData({ productId: "pX", phone: "5512000009" })],
+        ["nombre de más de 60", "p1_5512000012", validReservationData({ phone: "5512000012", name: "a".repeat(61) })],
+        ["productName de más de 120", "p1_5512000013", validReservationData({ phone: "5512000013", productName: "a".repeat(121) })],
+        ["catalogId vacío", "p1_5512000014", validReservationData({ phone: "5512000014", catalogId: "" })],
+      ];
+      for (const [label, id, data] of casos) {
+        await assertFails(setDoc(doc(db, "reservations", id), data), `visitante: apartado inválido (${label})`);
+      }
+    });
+
+    it("no puede leer, listar, actualizar ni borrar reservations (RF-29)", async () => {
+      await assertReservationsReadDenied(visitorDb(), "visitante");
+    });
   });
 
   describe("usuario autenticado que no es admin", () => {
@@ -205,6 +296,16 @@ describeRules("reglas de Firestore", () => {
 
     it("no puede leer, listar ni escribir sales (RF-25)", async () => {
       await assertSalesDenied(otherDb(), "otro");
+    });
+
+    it("puede crear un apartado válido pero no leer, listar, actualizar ni borrar reservations (RF-29)", async () => {
+      const db = otherDb();
+      await assertSucceeds(setDoc(doc(db, "reservations", "p1_5512345678"), validReservationData()));
+      await assertReservationsReadDenied(db, "otro");
+      await assertFails(
+        setDoc(doc(db, "reservations", "pvendido_5512000007"), validReservationData({ productId: "pvendido", phone: "5512000007" })),
+        "otro: apartado de producto vendido",
+      );
     });
   });
 
@@ -265,6 +366,21 @@ describeRules("reglas de Firestore", () => {
       await assertSucceeds(setDoc(doc(db, "sales", "s2"), { productId: "p1", salePrice: 10 }));
       await assertSucceeds(setDoc(doc(db, "sales", "s1"), { voided: true }, { merge: true }));
       await assertSucceeds(deleteDoc(doc(db, "sales", "s2")));
+    });
+
+    it("puede leer, listar, actualizar y borrar reservations, y crear una válida (RF-29)", async () => {
+      const db = adminDb();
+      await assertSucceeds(getDoc(doc(db, "reservations", SEEDED_RESERVATION)));
+      await assertSucceeds(getDocs(collection(db, "reservations")));
+      await assertSucceeds(setDoc(doc(db, "reservations", "p1_5512345678"), validReservationData()));
+      await assertSucceeds(
+        setDoc(doc(db, "reservations", SEEDED_RESERVATION), { status: "contactado" }, { merge: true }),
+      );
+      await assertSucceeds(
+        setDoc(doc(db, "reservations", SEEDED_RESERVATION), { status: "cerrado" }, { merge: true }),
+      );
+      await assertSucceeds(deleteDoc(doc(db, "reservations", SEEDED_RESERVATION)));
+      await assertSucceeds(deleteDoc(doc(db, "reservations", "p1_5512345678")));
     });
 
     it("no puede leer ni escribir una colección desconocida", async () => {

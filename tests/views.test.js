@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML, loadMoreHTML, drawerHTML, catalogSummaryHTML, salesReportHTML, salesRowHTML } from "../public/js/views.js";
+import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML, loadMoreHTML, drawerHTML, catalogSummaryHTML, salesReportHTML, salesRowHTML, reservationsHTML, reservationRowHTML, newReservationsBadgeHTML } from "../public/js/views.js";
 import { summarizeSales } from "../public/js/sales.js";
 import { summarize, summarizeByCatalog, investmentShares } from "../public/js/stats.js";
 import { resolveCatalogs } from "../public/js/catalogs.js";
@@ -236,6 +236,49 @@ test("RF-27 detailHTML sin WhatsApp: sigue Precio por cotizar y no aparece ning�
   assert.ok(html.includes("Este producto se consigue bajo pedido."));
   assert.ok(!html.includes("wa.me"));
   assert.ok(!html.includes("98765"));
+});
+
+/* ---------- botón Apartar en el detalle (RF-30) ---------- */
+
+test("RF-30 detailHTML: producto disponible muestra el botón «Apartar» con id y data-product-id", () => {
+  const html = detailHTML(WA_PRODUCT, { whatsapp: "" });
+  assert.ok(html.includes('id="reserveBtn"'), "id reserveBtn");
+  assert.ok(html.includes('data-product-id="p1"'), "data-product-id con el id del producto");
+  assert.ok(html.includes(">Apartar</button>"), "texto Apartar");
+  assert.ok(!html.includes(">Pedirlo</button>"), "sin texto de pedido");
+});
+
+test("RF-30 detailHTML: producto bajo pedido muestra «Pedirlo» en lugar de «Apartar»", () => {
+  for (const p of [PRE, { ...WA_PRODUCT, availability: "pedido" }]) {
+    const html = detailHTML(p, { whatsapp: WA_NUMBER });
+    assert.ok(html.includes('id="reserveBtn"'), "id reserveBtn");
+    assert.ok(html.includes(">Pedirlo</button>"), "texto Pedirlo");
+    assert.ok(!html.includes(">Apartar</button>"), "sin texto Apartar");
+  }
+});
+
+test("RF-30 detailHTML: producto agotado o vendido no muestra el botón de apartado", () => {
+  for (const p of [{ ...WA_PRODUCT, availability: "agotado" }, SOLD]) {
+    const html = detailHTML(p, { whatsapp: WA_NUMBER });
+    assert.ok(!html.includes("reserveBtn"), `sin reserveBtn con availability ${p.availability}`);
+    assert.ok(!html.includes(">Apartar</button>"));
+    assert.ok(!html.includes(">Pedirlo</button>"));
+  }
+});
+
+test("RF-30 detailHTML: ningún dato del usuario se interpola sin escapar en el botón Apartar", () => {
+  const evil = {
+    ...WA_PRODUCT,
+    id: 'p1" onclick="alert(1)',
+    name: "<script>alert(1)</script>",
+    description: '<img src=x onerror="alert(2)">',
+  };
+  const html = detailHTML(evil, { whatsapp: WA_NUMBER });
+  assert.ok(!html.includes('<script>alert(1)</script>'), "nombre escapado");
+  assert.ok(!html.includes('onclick="alert(1)"'), "el id no rompe el atributo");
+  assert.ok(!html.includes('<img src=x onerror="alert(2)">'), "descripción escapada");
+  assert.ok(html.includes('data-product-id="p1&quot; onclick=&quot;alert(1)"'), "data-product-id escapado con escapeHtml");
+  assert.ok(html.includes("&lt;script&gt;"), "nombre como texto escapado");
 });
 
 test("RF-27 summaryHTML: · P bajo pedido solo cuando onRequest > 0", () => {
@@ -810,4 +853,123 @@ test("RF-28 catalogSummaryHTML: nota de unidades antiguas en la tarjeta del cat�
   const html = catalogSummaryHTML(result, investmentShares(result.rows));
   assert.ok(html.includes("Incluye 1 pieza vendida antes del registro de ventas, calculada al precio de lista."), "nota en Herramientas");
   assert.equal(html.split("antes del registro de ventas").length - 1, 1, "solo el catálogo con antiguas muestra la nota");
+});
+
+/* ---------- apartados en el panel (RF-31) ---------- */
+
+const RES_FECHA = new Date(2026, 5, 17, 9, 5, 0);
+const RESERVATIONS_RF31 = [
+  {
+    id: "p1_5511111111", productId: "p1", productName: "Bolsa", phone: "5511111111",
+    name: "Ana", status: "nuevo", createdAt: RES_FECHA,
+  },
+  {
+    id: "p1_5522222222", productId: "p1", productName: "Bolsa", phone: "5522222222",
+    status: "nuevo", createdAt: new Date(2026, 5, 18, 10, 0, 0),
+  },
+  {
+    id: "p2_5533333333", productId: "p2", productName: "Pelota", phone: "5533333333",
+    name: "Luis", status: "contactado", createdAt: new Date(2026, 5, 19, 11, 30, 0),
+  },
+  {
+    id: "p2_5544444444", productId: "p2", productName: "Pelota", phone: "5544444444",
+    status: "cerrado", createdAt: new Date(2026, 5, 16, 8, 0, 0),
+  },
+];
+
+test("RF-31 reservationsHTML: agrupa por producto con «N interesados» ordenado por el más reciente", () => {
+  const html = reservationsHTML(RESERVATIONS_RF31, { siteName: "El Flamingo" });
+  assert.ok(html.includes("Pelota"), "grupo Pelota");
+  assert.ok(html.includes("Bolsa"), "grupo Bolsa");
+  assert.ok(html.indexOf("Pelota") < html.indexOf("Bolsa"), "el grupo con el apartado más reciente va primero");
+  assert.equal(html.split("2 interesados").length - 1, 2, "dos grupos con 2 interesados");
+  assert.equal(html.split("data-reservation-id=").length - 1, 4, "las cuatro filas están");
+});
+
+test("RF-31 reservationsHTML: un solo interesado se anuncia en singular y la lista vacía avisa", () => {
+  const html = reservationsHTML([RESERVATIONS_RF31[0]], { siteName: "El Flamingo" });
+  assert.ok(html.includes("1 interesado<") || html.includes("1 interesado") && !html.includes("1 interesados"), "singular");
+  assert.ok(reservationsHTML([], { siteName: "El Flamingo" }).includes("No hay apartados para mostrar."), "vacío");
+  assert.ok(reservationsHTML(null).includes("No hay apartados para mostrar."), "null tolerado");
+});
+
+test("RF-31 reservationRowHTML: nuevo muestra nombre, tel:, fecha local, estado y todas las acciones", () => {
+  const row = reservationRowHTML(RESERVATIONS_RF31[0], { siteName: "El Flamingo" });
+  assert.ok(row.includes("Ana"), "nombre del interesado");
+  assert.ok(row.includes('href="tel:5511111111"'), "enlace tel: solo dígitos");
+  assert.ok(row.includes("5511111111"), "teléfono visible");
+  assert.ok(row.includes("17/06/2026 09:05"), "fecha y hora local");
+  assert.ok(row.includes("Nuevo"), "estado Nuevo");
+  assert.ok(row.includes('data-reservation-contact="p1_5511111111"'), "botón Contactado con el id");
+  assert.ok(row.includes(">Contactado<"), "texto Contactado");
+  assert.ok(row.includes('data-reservation-close="p1_5511111111"'), "botón Cerrar con el id");
+  assert.ok(row.includes(">Cerrar<"), "texto Cerrar");
+  assert.ok(row.includes('data-reservation-sell="p1_5511111111"'), "botón Registrar venta con el id");
+  assert.ok(row.includes(">Registrar venta<"), "texto Registrar venta");
+  assert.ok(row.includes('data-reservation-delete="p1_5511111111"'), "botón Borrar con el id");
+  assert.ok(row.includes(">Borrar<"), "texto Borrar");
+  assert.ok(row.includes(">WhatsApp<"), "enlace WhatsApp");
+});
+
+test("RF-31 reservationRowHTML: el enlace de WhatsApp lleva el mensaje de la tienda con el código por defecto", () => {
+  const row = reservationRowHTML(RESERVATIONS_RF31[0], { siteName: "El Flamingo", defaultCountryCode: "52" });
+  const expectedText = 'Hola, te escribo de El Flamingo sobre tu apartado de "Bolsa"';
+  assert.ok(row.includes(`href="https://wa.me/525511111111?text=${encodeURIComponent(expectedText)}"`), "wa.me con código de país y texto codificado");
+  assert.ok(row.includes('target="_blank"') && row.includes('rel="noopener"'), "pestaña nueva segura");
+});
+
+test("RF-31 reservationRowHTML: contactado y cerrado ajustan las acciones según el estado", () => {
+  const contactado = reservationRowHTML(RESERVATIONS_RF31[2], { siteName: "El Flamingo" });
+  assert.ok(contactado.includes("Contactado"), "estado Contactado");
+  assert.ok(!contactado.includes("data-reservation-contact"), "sin botón Contactado");
+  assert.ok(contactado.includes("data-reservation-close"), "con Cerrar");
+  assert.ok(contactado.includes("data-reservation-sell"), "con Registrar venta");
+
+  const cerrado = reservationRowHTML(RESERVATIONS_RF31[3], { siteName: "El Flamingo" });
+  assert.ok(cerrado.includes("Cerrado"), "estado Cerrado");
+  assert.ok(!cerrado.includes("data-reservation-contact"), "sin Contactado");
+  assert.ok(!cerrado.includes("data-reservation-close"), "sin Cerrar");
+  assert.ok(!cerrado.includes("data-reservation-sell"), "sin Registrar venta");
+  assert.ok(cerrado.includes("data-reservation-delete"), "con Borrar");
+  assert.ok(cerrado.includes(">WhatsApp<"), "con WhatsApp");
+});
+
+test("RF-31 reservationRowHTML: sin nombre lo omite y el tel: quita el formato del teléfono", () => {
+  const row = reservationRowHTML(
+    { ...RESERVATIONS_RF31[1], phone: "+52 (55) 2222-2222" },
+    { siteName: "El Flamingo" },
+  );
+  assert.ok(!row.includes("undefined"), "sin nombre no aparece undefined");
+  assert.ok(row.includes('href="tel:525522222222"'), "tel: con solo dígitos");
+});
+
+test("RF-31 reservationsHTML: escapa nombre, producto y sitio; nada de HTML del usuario", () => {
+  const evil = [{
+    id: 'p1_551" onclick="alert(3)',
+    productId: "p1",
+    productName: "<script>alert(2)</script>",
+    phone: "5511111111",
+    name: "<script>alert(1)</script>",
+    status: "nuevo",
+    createdAt: RES_FECHA,
+  }];
+  const html = reservationsHTML(evil, { siteName: "<script>alert(4)</script>" });
+  assert.ok(!html.includes("<script>alert(1)</script>"), "nombre escapado");
+  assert.ok(!html.includes("<script>alert(2)</script>"), "producto escapado");
+  assert.ok(!html.includes("<script>alert(4)</script>"), "el sitio solo va codificado en el enlace, nunca como HTML");
+  assert.ok(!html.includes('onclick="alert(3)"'), "el id no rompe atributos");
+  assert.ok(html.includes("&lt;script&gt;"), "escapado legible");
+});
+
+test("RF-31 newReservationsBadgeHTML: muestra el conteo y se oculta sin nuevos", () => {
+  const tres = newReservationsBadgeHTML(3);
+  assert.ok(tres.includes("data-reservations-badge"), "atributo para el listener");
+  assert.ok(tres.includes(">3</span>"), "conteo 3");
+  assert.ok(!tres.includes("hidden"), "visible con nuevos");
+  for (const vacio of [0, -2, NaN, undefined]) {
+    const html = newReservationsBadgeHTML(vacio);
+    assert.ok(html.includes(">0</span>"), `conteo 0 con ${vacio}`);
+    assert.ok(html.includes("hidden"), "oculta sin nuevos");
+  }
+  assert.ok(newReservationsBadgeHTML(2.9).includes(">2</span>"), "recorta decimales");
 });

@@ -6,6 +6,7 @@ import { iconHTML } from "./icons.js";
 import { DEFAULT_FILTERS, filterProducts, activeFilterCount } from "./filters.js";
 import { needsFullLoad } from "./paging.js";
 import { normalizeSocialUrl, detectNetwork } from "./site-settings.js";
+import { canReserve, groupByProduct, statusLabel, waLinkForPhone } from "./reservations.js";
 
 const money = (n) => formatPrice(n, APP);
 
@@ -194,6 +195,12 @@ export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog =
   const waProduct = preorder ? { ...p, availability: "pedido" } : p;
   const wa = sold ? "" : contactUrl(whatsapp, waProduct, { pageUrl, priceText: preorder ? "" : money(p.price) });
   const waLabel = preorder ? "Cotizar por WhatsApp" : p.availability === "disponible" ? "Preguntar por WhatsApp" : "Preguntar cuándo habrá";
+  // RF-30: apartar desde el detalle, solo si el producto se puede apartar (RF-29).
+  const reserveBtn = canReserve(p)
+    ? `<button type="button" class="btn reserve" id="reserveBtn" data-product-id="${h(p.id)}">${h(p.availability === "pedido" ? "Pedirlo" : "Apartar")}</button>`
+    : "";
+  const waBtn = wa ? `<a class="btn wa" href="${h(wa)}" target="_blank" rel="noopener">${iconHTML("fi-brands-whatsapp")}${waLabel}</a>` : "";
+  const actions = waBtn || reserveBtn ? `<div class="detail-actions">${waBtn}${reserveBtn}</div>` : "";
   const backHref = catalog ? `#/c/${encodeURIComponent(catalog.id)}` : "#/";
   const backLabel = catalog ? `Volver a ${h(catalog.name)}` : "Volver al catálogo";
   // Iconos: fi-rr-arrow-small-left (volver) y fi-brands-whatsapp (WhatsApp).
@@ -210,7 +217,7 @@ export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog =
       <p class="${preorder || p.availability === "disponible" ? "ok" : "bad"}">${h(preorder ? "Bajo pedido" : availabilityLabel(p.availability))}</p>
       ${sold ? `<p class="bad">Este producto ya fue vendido.</p>` : ""}
       <p class="desc">${h(p.description)}</p>
-      ${wa ? `<a class="btn wa" href="${h(wa)}" target="_blank" rel="noopener">${iconHTML("fi-brands-whatsapp")}${waLabel}</a>` : ""}
+      ${actions}
     </div>
   </article>`;
 }
@@ -496,4 +503,59 @@ export function salesReportHTML({ summary, sales, catalogs = [], truncated = fal
       ${table}
     </section>
   </section>`;
+}
+
+/* ---------- Apartados en el panel (RF-31) ---------- */
+
+/* Insignia con el conteo de apartados nuevos; el listener de app.js la
+ * actualiza por [data-reservations-badge]. Sin nuevos queda oculta. */
+export function newReservationsBadgeHTML(count = 0) {
+  const n = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
+  return `<span class="tab-badge" data-reservations-badge${n ? "" : " hidden"}>${h(String(n))}</span>`;
+}
+
+/* Una fila de apartado: nombre (si hay), teléfono tel:, fecha local, estado
+ * y acciones según el estado. El WhatsApp va al teléfono del interesado con
+ * el mensaje de la tienda; todo texto dinámico va escapado. */
+export function reservationRowHTML(r, { siteName = "", defaultCountryCode = APP.defaultCountryCode } = {}) {
+  const item = r ?? {};
+  const telDigits = String(item.phone ?? "").replace(/\D/g, "");
+  const waText = `Hola, te escribo de ${siteName} sobre tu apartado de "${item.productName ?? ""}"`;
+  const waLink = waLinkForPhone(item.phone, defaultCountryCode, waText);
+  const id = h(String(item.id ?? ""));
+  const actionBtn = (attr, label, cls = "btn ghost") =>
+    `<button type="button" class="${cls}" data-reservation-${attr}="${id}">${h(label)}</button>`;
+  const actions = [
+    waLink ? `<a class="btn ghost" href="${h(waLink)}" target="_blank" rel="noopener">WhatsApp</a>` : "",
+    item.status === "nuevo" ? actionBtn("contact", "Contactado") : "",
+    item.status !== "cerrado" ? actionBtn("close", "Cerrar") : "",
+    item.status !== "cerrado" ? actionBtn("sell", "Registrar venta") : "",
+    actionBtn("delete", "Borrar", "btn danger"),
+  ].join("");
+  return `<article class="reservation-row" data-reservation-id="${id}">
+    <div class="reservation-main">
+      ${item.name ? `<strong class="reservation-name">${h(item.name)}</strong>` : ""}
+      <a class="reservation-phone" href="tel:${telDigits}">${h(String(item.phone ?? ""))}</a>
+      <time class="reservation-date">${h(fmtDateTime(item.createdAt))}</time>
+      <span class="reservation-status">${h(statusLabel(item.status))}</span>
+    </div>
+    <div class="reservation-actions">${actions}</div>
+  </article>`;
+}
+
+/* Lista de apartados agrupada por producto (groupByProduct), cada grupo con
+ * su «N interesado(s)» y sus filas. Sin apartados, mensaje de vacío. */
+export function reservationsHTML(reservations, { siteName = "", defaultCountryCode = APP.defaultCountryCode } = {}) {
+  const groups = groupByProduct(reservations);
+  if (!groups.length) return `<p class="msg">No hay apartados para mostrar.</p>`;
+  const opts = { siteName, defaultCountryCode };
+  return `<section class="reservations-list" aria-label="Apartados">${groups.map((g) => {
+    const n = g.items.length;
+    const interesados = n === 1 ? "1 interesado" : `${n} interesados`;
+    return `<article class="reservation-group">
+      <h4 class="reservation-product">${h(g.productName || g.productId)}</h4>
+      <p class="reservation-count">${h(interesados)}</p>
+      ${g.items.map((r) => reservationRowHTML(r, opts)).join("")}
+    </article>`;
+  }).join("")}</section>`;
 }

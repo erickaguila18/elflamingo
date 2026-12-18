@@ -35,12 +35,16 @@ function cleanText(value) {
 }
 
 const INPUT_MODES = new Set(["none", "text", "decimal", "numeric", "tel", "search", "email", "url"]);
+// RF-30: tokens de autocomplete seguros; un campo solo lo conserva si es uno de estos.
+const AUTOCOMPLETE_TOKENS = new Set(["off", "on", "name", "given-name", "family-name", "tel", "tel-national", "tel-local", "email", "url"]);
 
 /* RF-26: campos de formulario de una alerta. Cada campo válido queda como
  * { id, label, value, inputmode, maxlength, required } con value como texto,
  * inputmode dentro de la lista permitida ("" si no) y maxlength entero > 0
  * (null si no). Se ignoran entradas inválidas y los ids repetidos (gana el
- * primero); sin label se usa el propio id. No muta la entrada. */
+ * primero); sin label se usa el propio id. No muta la entrada.
+ * RF-30: si el campo trae un autocomplete válido, se conserva como
+ * `autocomplete` (si no, el campo no lleva esa clave). */
 export function normalizeFields(fields) {
   if (!Array.isArray(fields)) return [];
   const seen = new Set();
@@ -51,14 +55,18 @@ export function normalizeFields(fields) {
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const maxlength = Number.isFinite(f.maxlength) && f.maxlength > 0 ? Math.floor(f.maxlength) : null;
-    out.push({
+    const field = {
       id,
       label: cleanText(f.label) || id,
       value: typeof f.value === "string" ? f.value : typeof f.value === "number" && Number.isFinite(f.value) ? String(f.value) : "",
       inputmode: typeof f.inputmode === "string" && INPUT_MODES.has(f.inputmode.trim()) ? f.inputmode.trim() : "",
       maxlength,
       required: Boolean(f.required),
-    });
+    };
+    if (typeof f.autocomplete === "string" && AUTOCOMPLETE_TOKENS.has(f.autocomplete.trim())) {
+      field.autocomplete = f.autocomplete.trim();
+    }
+    out.push(field);
   }
   return out;
 }

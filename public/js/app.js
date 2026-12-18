@@ -1,7 +1,7 @@
 import { auth, authM } from "./firebase.js";
 import * as store from "./store.js";
 import { parseRoute } from "./router.js";
-import { detailHTML, catalogNavHTML, homeHTML, catalogPageHTML, socialsHTML, drawerHTML } from "./views.js";
+import { detailHTML, catalogNavHTML, homeHTML, catalogPageHTML, socialsHTML, drawerHTML, newReservationsBadgeHTML } from "./views.js";
 import { escapeHtml as h } from "./format.js";
 import { APP } from "./config.js";
 import { describeError } from "./errors.js";
@@ -13,6 +13,8 @@ import { DEFAULT_FILTERS, parseFilterNumber, filterProducts } from "./filters.js
 import { effectiveCatalogId, needsFullLoad, mergePage, nextShown, PAGE_SIZE } from "./paging.js";
 import { showAdmin } from "./admin.js";
 import { DEFAULT_SITE, normalizeSite, readableTextColor, loadSiteCache, saveSiteCache } from "./site-settings.js";
+import { showAlert, promptFields } from "./alerts.js";
+import { validateReservationInput, allowReservation, waLinkForPhone, reservationErrorMessage } from "./reservations.js";
 
 const $app = document.getElementById("app");
 const $footer = document.getElementById("siteFooter");
@@ -28,6 +30,9 @@ let countsCache = new Map(); // catalogId → número o null (desconocido)
 let countsRequested = new Set();
 let filteredShown = PAGE_SIZE;
 let filteredKey = null;
+/* RF-31: listener de apartados nuevos (solo con sesión admin) y su conteo. */
+let reservationsStop = null;
+let newReservationsCount = 0;
 // RF-20: solo decide el estado inicial del buscador plegable; el resto lo resuelve CSS.
 const narrowScreen = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 760px)") : null;
 
@@ -153,6 +158,36 @@ async function initSite() {
 }
 
 const toast = (m) => { const t = document.getElementById("toast"); t.textContent = m; t.className = "on"; setTimeout(() => (t.className = ""), 2500); };
+
+/* RF-31: pinta el conteo de nuevos en todas las insignias (pestaña y Panel). */
+function paintReservationsBadge(count) {
+  document.querySelectorAll("[data-reservations-badge]").forEach((el) => {
+    el.textContent = String(count);
+    el.hidden = !(count > 0);
+  });
+}
+
+function startReservationsListener() {
+  if (reservationsStop) return;
+  try {
+    reservationsStop = store.watchNewReservations(({ items, added }) => {
+      newReservationsCount = items.length;
+      paintReservationsBadge(newReservationsCount);
+      for (const r of added) toast(`Nuevo apartado: ${r.productName ?? ""}`);
+    });
+  } catch {
+    reservationsStop = null;
+  }
+}
+
+function stopReservationsListener() {
+  if (reservationsStop) {
+    try { reservationsStop(); } catch { /* ya cancelado */ }
+    reservationsStop = null;
+  }
+  newReservationsCount = 0;
+  paintReservationsBadge(0);
+}
 const products = async () => (cache ??= await store.listProducts());
 
 /* RF-13: catálogos de Firestore superpuestos a los de fábrica; si falla, fábrica. */
@@ -307,6 +342,7 @@ async function render() {
       resetProductsCache: resetPublicCaches,
       resetCatalogsCache: () => { catalogsCache = null; },
       applySite,
+      newReservationsCount: () => newReservationsCount,
     });
     else $app.innerHTML = '<p class="msg">Página no encontrada. <a href="#/">Ir al catálogo</a></p>';
   } catch (e) {
@@ -431,6 +467,73 @@ async function showDetail(id) {
     document.getElementById("mainPh").src = p.photos[b.dataset.thumb];
     $app.querySelectorAll("[data-thumb]").forEach((x) => x.setAttribute("aria-current", x === b));
   }));
+  // RF-30: apartar el producto desde el detalle (el botón solo existe si canReserve).
+  const reserveBtn = document.getElementById("reserveBtn");
+  reserveBtn?.addEventListener("click", async () => {
+    let phoneText = "";
+    let nameText = "";
+    let checked = null;
+    while (true) {
+      const values = await promptFields({
+        type: "info",
+        title: "Apartar",
+        message: "Usaremos tu teléfono solo para contactarte sobre este producto. Al continuar aceptas que te contactemos por este medio.",
+        confirmText: "Apartar",
+        opener: reserveBtn,
+        fields: [
+          { id: "phone", label: "Teléfono", value: phoneText, inputmode: "tel", autocomplete: "tel", required: true },
+          { id: "name", label: "Nombre (opcional)", value: nameText, maxlength: 60 },
+        ],
+      });
+      if (values === null) return;
+      checked = validateReservationInput({ phone: values.phone, name: values.name });
+      if (checked.valid) break;
+      await showAlert({
+        type: "warning",
+        items: Object.values(checked.errors),
+        confirmText: "Volver a intentarlo",
+        opener: reserveBtn,
+      });
+      phoneText = values.phone ?? "";
+      nameText = values.name ?? "";
+    }
+    if (!allowReservation(getStorage(), Date.now())) {
+      await showAlert({
+        type: "warning",
+        message: "Has alcanzado el límite de apartados por ahora. Inténtalo de nuevo en un rato.",
+        confirmText: "Aceptar",
+        opener: reserveBtn,
+      });
+      return;
+    }
+    reserveBtn.disabled = true;
+    let saveError = null;
+    try {
+      await store.createReservation(p, { phone: checked.phone, name: checked.name });
+    } catch (e) {
+      saveError = e;
+    } finally {
+      reserveBtn.disabled = false;
+    }
+    if (saveError) {
+      await showAlert({
+        type: "warning",
+        message: reservationErrorMessage(saveError),
+        confirmText: "Aceptar",
+        opener: reserveBtn,
+      });
+      return;
+    }
+    const waLink = whatsapp ? waLinkForPhone(whatsapp, APP.defaultCountryCode, `Hola, aparté "${p.name}". Mi teléfono: ${checked.phone}`) : "";
+    const result = await showAlert({
+      type: "success",
+      message: `Listo, apartamos «${p.name}» para ti. Te contactaremos pronto.`,
+      confirmText: waLink ? "Avisar por WhatsApp" : "Aceptar",
+      ...(waLink ? { cancelText: "Cerrar" } : {}),
+      opener: reserveBtn,
+    });
+    if (result === "confirm" && waLink) window.open(waLink, "_blank", "noopener");
+  });
 }
 
 /* ---------- Arranque ---------- */
@@ -440,6 +543,8 @@ initHeader();
 initSite();
 authM.onAuthStateChanged(auth, (u) => {
   const was = !!user; user = u;
-  document.getElementById("adminLink").innerHTML = `${iconHTML("fi-rr-user")}${u ? "Panel" : "Admin"}`;
+  document.getElementById("adminLink").innerHTML = `${iconHTML("fi-rr-user")}${u ? "Panel" : "Admin"}${u ? newReservationsBadgeHTML(newReservationsCount) : ""}`;
+  if (u) startReservationsListener();
+  else stopReservationsListener();
   if (was !== !!u || !cache) render();
 });
