@@ -13,6 +13,8 @@ import { DEFAULT_FILTERS, parseFilterNumber, filterProducts } from "./filters.js
 import { effectiveCatalogId, needsFullLoad, mergePage, nextShown, PAGE_SIZE } from "./paging.js";
 import { showAdmin } from "./admin.js";
 import { DEFAULT_SITE, normalizeSite, readableTextColor, loadSiteCache, saveSiteCache } from "./site-settings.js";
+import { showAlert, promptFields } from "./alerts.js";
+import { validateReservationInput, allowReservation, waLinkForPhone, reservationErrorMessage } from "./reservations.js";
 
 const $app = document.getElementById("app");
 const $footer = document.getElementById("siteFooter");
@@ -431,6 +433,73 @@ async function showDetail(id) {
     document.getElementById("mainPh").src = p.photos[b.dataset.thumb];
     $app.querySelectorAll("[data-thumb]").forEach((x) => x.setAttribute("aria-current", x === b));
   }));
+  // RF-30: apartar el producto desde el detalle (el botón solo existe si canReserve).
+  const reserveBtn = document.getElementById("reserveBtn");
+  reserveBtn?.addEventListener("click", async () => {
+    let phoneText = "";
+    let nameText = "";
+    let checked = null;
+    while (true) {
+      const values = await promptFields({
+        type: "info",
+        title: "Apartar",
+        message: "Usaremos tu teléfono solo para contactarte sobre este producto. Al continuar aceptas que te contactemos por este medio.",
+        confirmText: "Apartar",
+        opener: reserveBtn,
+        fields: [
+          { id: "phone", label: "Teléfono", value: phoneText, inputmode: "tel", autocomplete: "tel", required: true },
+          { id: "name", label: "Nombre (opcional)", value: nameText, maxlength: 60 },
+        ],
+      });
+      if (values === null) return;
+      checked = validateReservationInput({ phone: values.phone, name: values.name });
+      if (checked.valid) break;
+      await showAlert({
+        type: "warning",
+        items: Object.values(checked.errors),
+        confirmText: "Volver a intentarlo",
+        opener: reserveBtn,
+      });
+      phoneText = values.phone ?? "";
+      nameText = values.name ?? "";
+    }
+    if (!allowReservation(getStorage(), Date.now())) {
+      await showAlert({
+        type: "warning",
+        message: "Has alcanzado el límite de apartados por ahora. Inténtalo de nuevo en un rato.",
+        confirmText: "Aceptar",
+        opener: reserveBtn,
+      });
+      return;
+    }
+    reserveBtn.disabled = true;
+    let saveError = null;
+    try {
+      await store.createReservation(p, { phone: checked.phone, name: checked.name });
+    } catch (e) {
+      saveError = e;
+    } finally {
+      reserveBtn.disabled = false;
+    }
+    if (saveError) {
+      await showAlert({
+        type: "warning",
+        message: reservationErrorMessage(saveError),
+        confirmText: "Aceptar",
+        opener: reserveBtn,
+      });
+      return;
+    }
+    const waLink = whatsapp ? waLinkForPhone(whatsapp, APP.defaultCountryCode, `Hola, aparté "${p.name}". Mi teléfono: ${checked.phone}`) : "";
+    const result = await showAlert({
+      type: "success",
+      message: `Listo, apartamos «${p.name}» para ti. Te contactaremos pronto.`,
+      confirmText: waLink ? "Avisar por WhatsApp" : "Aceptar",
+      ...(waLink ? { cancelText: "Cerrar" } : {}),
+      opener: reserveBtn,
+    });
+    if (result === "confirm" && waLink) window.open(waLink, "_blank", "noopener");
+  });
 }
 
 /* ---------- Arranque ---------- */

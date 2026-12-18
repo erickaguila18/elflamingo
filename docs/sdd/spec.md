@@ -207,6 +207,20 @@
     - Se rechazan: teléfono inválido, campo extra, id que no coincide con `productId + "_" + phone`, estado distinto de `"nuevo"`, `consent` distinto de `true`, `createdAt` que no sea la hora del servidor, y producto vendido, agotado o inexistente.
     - El visitante no puede leer ni listar `reservations`; un usuario autenticado que no es admin tampoco. El admin puede leer, listar, actualizar (solo estados válidos) y borrar.
 
+- **RF-30 Apartar desde el detalle**: en el detalle de un producto con `canReserve` (RF-29) se muestra un botón «Apartar» (en los productos bajo pedido, «Pedirlo»); los productos agotados o vendidos no muestran el botón.
+  - Al pulsarlo se abre una ventana (`promptFields` de `alerts.js`) con Teléfono (`inputmode` `tel`, `autocomplete` `tel`, obligatorio) y Nombre (opcional), con este texto de aviso: «Usaremos tu teléfono solo para contactarte sobre este producto. Al continuar aceptas que te contactemos por este medio.» y el botón «Apartar».
+  - Si el teléfono es inválido se muestra el error y se vuelve a pedir (sin guardar nada). Se respeta el límite de 5 apartados por hora y por navegador (`allowReservation`); al alcanzarlo se avisa y no se guarda.
+  - Al guardar con éxito aparece una alerta de éxito: «Listo, apartamos «<producto>» para ti. Te contactaremos pronto.» con los botones «Avisar por WhatsApp» (abre el chat de la tienda con el mensaje `Hola, aparté "<producto>". Mi teléfono: <teléfono>` si hay número de WhatsApp resuelto; si no hay número, solo «Aceptar») y «Cerrar».
+  - Si falla al guardar se muestra una alerta de advertencia con `reservationErrorMessage`. El botón se deshabilita mientras guarda.
+  - Presentación: `detailHTML` pinta el botón (`id="reserveBtn"`, `data-product-id`) cuando `canReserve(p)`; en móvil, la barra fija inferior del detalle muestra el botón de WhatsApp y el de Apartar lado a lado.
+  - Criterios:
+    - Dado un producto disponible, el detalle muestra «Apartar»; dado uno bajo pedido, «Pedirlo»; dados uno agotado o uno vendido, ninguno muestra el botón.
+    - Al pulsar el botón se pide el teléfono (con el aviso de uso y «Apartar»); con un teléfono inválido se muestra el error y se vuelve a pedir sin crear el apartado.
+    - Con datos válidos se crea el apartado (`store.createReservation`), el botón se deshabilita mientras guarda, y aparece la alerta de éxito con «Listo, apartamos «<producto>» para ti. Te contactaremos pronto.».
+    - Con número de WhatsApp resuelto, la alerta de éxito ofrece «Avisar por WhatsApp» y «Cerrar», y el enlace lleva el mensaje `Hola, aparté "<producto>". Mi teléfono: <teléfono>` al número de la tienda; sin número, solo «Aceptar».
+    - Si el guardado falla, se muestra una alerta de advertencia con el mensaje de `reservationErrorMessage`; si se alcanzó el límite por sesión, se avisa y no se crea el apartado.
+    - En móvil (≤760 px) la barra inferior fija muestra WhatsApp y Apartar lado a lado, cada uno de al menos 44 px; en escritorio el botón Apartar es secundario al de WhatsApp.
+
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
 - Dado el conjunto de reglas de `firestore.rules`, cuando se ejecutan `tests/rules/firestore.rules.test.js` con el emulador (`npm run test:rules`), entonces el visitante y un usuario autenticado no admin solo leen el catálogo público y no escriben nada salvo crear reservas válidas (RF-29), el admin lee y escribe todas las colecciones, y una colección desconocida niega lectura y escritura a todos; el visitante tampoco puede listar `products_private` con una consulta (RF-06, ADR 0010).
@@ -306,6 +320,13 @@
 - Dado un segundo apartado del mismo teléfono y producto, entonces Firestore lo rechaza.
 - Dados teléfono inválido, campo extra, id que no coincide, estado distinto de `nuevo`, `consent` distinto de `true`, `createdAt` que no sea la hora del servidor, o producto vendido, agotado o inexistente, entonces la creación se rechaza.
 - Dado un visitante sin sesión o un usuario autenticado que no es admin, entonces no puede leer ni listar `reservations`; el admin puede leer, actualizar y borrar.
+
+- Dado el detalle de un producto disponible, entonces muestra el botón «Apartar»; dado uno bajo pedido, «Pedirlo»; dados uno agotado o uno vendido, entonces no hay botón de apartado (RF-30).
+- Dado el detalle con el botón de apartado, al pulsarlo se abre la ventana con Teléfono (`inputmode` `tel`, `autocomplete` `tel`, obligatorio), Nombre opcional y el aviso «Usaremos tu teléfono solo para contactarte sobre este producto. Al continuar aceptas que te contactemos por este medio.», y el botón «Apartar» (RF-30).
+- Dado un teléfono inválido al apartar, entonces se muestra el error y se vuelve a pedir sin crear ningún apartado; con datos válidos se crea con `store.createReservation` (botón deshabilitado mientras guarda) y aparece «Listo, apartamos «<producto>» para ti. Te contactaremos pronto.» (RF-30).
+- Dada una alerta de éxito con número de WhatsApp resuelto, entonces ofrece «Avisar por WhatsApp» (mensaje `Hola, aparté "<producto>". Mi teléfono: <teléfono>` al número de la tienda) y «Cerrar»; sin número, solo «Aceptar» (RF-30).
+- Dado un fallo al guardar el apartado, entonces se muestra una alerta de advertencia con `reservationErrorMessage`; alcanzado el límite de sesión, se avisa sin guardar (RF-30).
+- Dado el detalle en móvil, entonces la barra inferior fija muestra WhatsApp y Apartar lado a lado, cada uno de al menos 44 px (RF-30).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins.

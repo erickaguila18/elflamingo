@@ -152,5 +152,10 @@
 - [x] T147 `firestore.rules`: función `validReservation(id)` y regla `match /reservations/{id}` (crear público validado; leer/actualizar/borrar solo admin) y casos en `tests/rules/firestore.rules.test.js` para cada criterio (RF-29)
 - [x] T148 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-29)
 
+- [x] T149 RF-30 «Apartar desde el detalle» en spec y plan (botón en el detalle con `canReserve`, ventana con aviso, validación y re-pregunta, límite por sesión, éxito con WhatsApp de la tienda, error con `reservationErrorMessage`, barra móvil lado a lado) (RF-30)
+- [x] T150 `views.js`: botón `#reserveBtn` (`data-product-id`) en `detailHTML` cuando `canReserve(p)`, «Pedirlo» si es pedido; pruebas en `tests/views.test.js` (presente en disponible y pedido, ausente en agotado y vendido, textos y escape de datos del usuario) (RF-30)
+- [x] T151 `alert-model.js` + `alerts.js`: conservar y pintar `autocomplete` válido por campo (p. ej. `tel`); pruebas en `tests/alert-model.test.js` (RF-30)
+- [x] T152 `app.js` `showDetail`: flujo completo de apartado con `promptFields`/`showAlert`, `validateReservationInput`, `allowReservation`, `store.createReservation`, `waLinkForPhone` y el WhatsApp resuelto, deshabilitando el botón al guardar; `styles.css`: botón Apartar secundario de ≥44 px y barra inferior móvil con dos botones iguales; pruebas de origen en `tests/app.test.js`; ejecutar `npm test` completo sin commit (RF-30)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

@@ -223,6 +223,23 @@ test("RF-26: normalizeAlert ignora fields inválidos y duplicados; maxlength/inp
   ]);
 });
 
+test("RF-30: normalizeAlert conserva un autocomplete válido por campo y descarta los demás", () => {
+  const a = normalizeAlert({
+    fields: [
+      { id: "phone", label: "Teléfono", inputmode: "tel", autocomplete: "tel", required: true },
+      { id: "name", label: "Nombre", autocomplete: "banana" },
+      { id: "otro", label: "Otro", autocomplete: 42 },
+      { id: "sin", label: "Sin autocomplete" },
+    ],
+  });
+  assert.deepEqual(a.fields, [
+    { id: "phone", label: "Teléfono", value: "", inputmode: "tel", maxlength: null, required: true, autocomplete: "tel" },
+    { id: "name", label: "Nombre", value: "", inputmode: "", maxlength: null, required: false },
+    { id: "otro", label: "Otro", value: "", inputmode: "", maxlength: null, required: false },
+    { id: "sin", label: "Sin autocomplete", value: "", inputmode: "", maxlength: null, required: false },
+  ]);
+});
+
 test("RF-26: normalizeAlert sin fields válidos devuelve [] y no muta la entrada", () => {
   assert.deepEqual(normalizeAlert({ fields: "uno" }).fields, []);
   assert.deepEqual(normalizeAlert({ fields: null }).fields, []);

@@ -6,6 +6,7 @@ import { iconHTML } from "./icons.js";
 import { DEFAULT_FILTERS, filterProducts, activeFilterCount } from "./filters.js";
 import { needsFullLoad } from "./paging.js";
 import { normalizeSocialUrl, detectNetwork } from "./site-settings.js";
+import { canReserve } from "./reservations.js";
 
 const money = (n) => formatPrice(n, APP);
 
@@ -194,6 +195,12 @@ export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog =
   const waProduct = preorder ? { ...p, availability: "pedido" } : p;
   const wa = sold ? "" : contactUrl(whatsapp, waProduct, { pageUrl, priceText: preorder ? "" : money(p.price) });
   const waLabel = preorder ? "Cotizar por WhatsApp" : p.availability === "disponible" ? "Preguntar por WhatsApp" : "Preguntar cuándo habrá";
+  // RF-30: apartar desde el detalle, solo si el producto se puede apartar (RF-29).
+  const reserveBtn = canReserve(p)
+    ? `<button type="button" class="btn reserve" id="reserveBtn" data-product-id="${h(p.id)}">${h(p.availability === "pedido" ? "Pedirlo" : "Apartar")}</button>`
+    : "";
+  const waBtn = wa ? `<a class="btn wa" href="${h(wa)}" target="_blank" rel="noopener">${iconHTML("fi-brands-whatsapp")}${waLabel}</a>` : "";
+  const actions = waBtn || reserveBtn ? `<div class="detail-actions">${waBtn}${reserveBtn}</div>` : "";
   const backHref = catalog ? `#/c/${encodeURIComponent(catalog.id)}` : "#/";
   const backLabel = catalog ? `Volver a ${h(catalog.name)}` : "Volver al catálogo";
   // Iconos: fi-rr-arrow-small-left (volver) y fi-brands-whatsapp (WhatsApp).
@@ -210,7 +217,7 @@ export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog =
       <p class="${preorder || p.availability === "disponible" ? "ok" : "bad"}">${h(preorder ? "Bajo pedido" : availabilityLabel(p.availability))}</p>
       ${sold ? `<p class="bad">Este producto ya fue vendido.</p>` : ""}
       <p class="desc">${h(p.description)}</p>
-      ${wa ? `<a class="btn wa" href="${h(wa)}" target="_blank" rel="noopener">${iconHTML("fi-brands-whatsapp")}${waLabel}</a>` : ""}
+      ${actions}
     </div>
   </article>`;
 }

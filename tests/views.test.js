@@ -238,6 +238,49 @@ test("RF-27 detailHTML sin WhatsApp: sigue Precio por cotizar y no aparece ning�
   assert.ok(!html.includes("98765"));
 });
 
+/* ---------- botón Apartar en el detalle (RF-30) ---------- */
+
+test("RF-30 detailHTML: producto disponible muestra el botón «Apartar» con id y data-product-id", () => {
+  const html = detailHTML(WA_PRODUCT, { whatsapp: "" });
+  assert.ok(html.includes('id="reserveBtn"'), "id reserveBtn");
+  assert.ok(html.includes('data-product-id="p1"'), "data-product-id con el id del producto");
+  assert.ok(html.includes(">Apartar</button>"), "texto Apartar");
+  assert.ok(!html.includes(">Pedirlo</button>"), "sin texto de pedido");
+});
+
+test("RF-30 detailHTML: producto bajo pedido muestra «Pedirlo» en lugar de «Apartar»", () => {
+  for (const p of [PRE, { ...WA_PRODUCT, availability: "pedido" }]) {
+    const html = detailHTML(p, { whatsapp: WA_NUMBER });
+    assert.ok(html.includes('id="reserveBtn"'), "id reserveBtn");
+    assert.ok(html.includes(">Pedirlo</button>"), "texto Pedirlo");
+    assert.ok(!html.includes(">Apartar</button>"), "sin texto Apartar");
+  }
+});
+
+test("RF-30 detailHTML: producto agotado o vendido no muestra el botón de apartado", () => {
+  for (const p of [{ ...WA_PRODUCT, availability: "agotado" }, SOLD]) {
+    const html = detailHTML(p, { whatsapp: WA_NUMBER });
+    assert.ok(!html.includes("reserveBtn"), `sin reserveBtn con availability ${p.availability}`);
+    assert.ok(!html.includes(">Apartar</button>"));
+    assert.ok(!html.includes(">Pedirlo</button>"));
+  }
+});
+
+test("RF-30 detailHTML: ningún dato del usuario se interpola sin escapar en el botón Apartar", () => {
+  const evil = {
+    ...WA_PRODUCT,
+    id: 'p1" onclick="alert(1)',
+    name: "<script>alert(1)</script>",
+    description: '<img src=x onerror="alert(2)">',
+  };
+  const html = detailHTML(evil, { whatsapp: WA_NUMBER });
+  assert.ok(!html.includes('<script>alert(1)</script>'), "nombre escapado");
+  assert.ok(!html.includes('onclick="alert(1)"'), "el id no rompe el atributo");
+  assert.ok(!html.includes('<img src=x onerror="alert(2)">'), "descripción escapada");
+  assert.ok(html.includes('data-product-id="p1&quot; onclick=&quot;alert(1)"'), "data-product-id escapado con escapeHtml");
+  assert.ok(html.includes("&lt;script&gt;"), "nombre como texto escapado");
+});
+
 test("RF-27 summaryHTML: · P bajo pedido solo cuando onRequest > 0", () => {
   const conPedido = summaryHTML({ ...summaryAB(), onRequest: 2 });
   assert.ok(conPedido.includes("2 piezas en existencia · 0 vendidas · 2 bajo pedido"), "tarjeta Productos con bajo pedido");
