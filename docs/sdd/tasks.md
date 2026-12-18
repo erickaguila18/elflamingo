@@ -111,5 +111,11 @@
 - [x] T112 `admin.js`: integrar alertas en guardar, fotos rechazadas, borrado, registrar/revertir venta y asignación de catálogo; errores en línea se mantienen y Guardar vuelve a su estado normal tras guardar (RF-24)
 - [x] T113 Ejecutar `npm test` completo, incluido `tests/ids.test.js`, y revisar archivos cambiados sin hacer commit (RF-24)
 
+- [x] T114 RF-25 «Registro de ventas y corte de caja» en spec y plan (colección `sales` solo admin, venta en la misma transacción, `voidSale`, criterios) y ADR 0011 (cada venta es un documento; los contadores `stock`/`sold` del producto se conservan) (RF-25)
+- [x] T115 Módulo `sales.js` con pruebas en `tests/sales.test.js` (`validateSalePrice`, `buildSale`, `summarizeSales`, `rangeFor`, `salesToCsv`; ejemplo lista 550 / venta 500 / costo 400, sin costo, anuladas, presets, rango invertido, CSV con comillas/comas/saltos/fórmulas) (RF-25)
+- [x] T116 `store.js`: `sellOne(id, { salePrice, note })` crea la venta en `sales` en la misma transacción, `voidSale(saleId)`, `listSales({ start, end, limit })`; se retira `undoOne` y el botón «Revertir venta» del inventario en `admin.js`; pruebas en `tests/store.test.js` con el mismo estilo de simulación (RF-25)
+- [x] T117 Regla Firestore `sales/{id}` solo admin en `firestore.rules` y casos en `tests/rules/firestore.rules.test.js` (visitante y no admin sin acceso; admin sí) (RF-25)
+- [x] T118 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-25)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

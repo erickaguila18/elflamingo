@@ -47,6 +47,7 @@ async function seed() {
       icon: "fi-rr-box",
       order: 1,
     });
+    await setDoc(doc(db, "sales", "s1"), { productId: "p1", salePrice: 500, unitCost: 400, profit: 100, voided: false });
     await setDoc(doc(db, "otra", "x"), { name: "Desconocida" });
   });
 }
@@ -114,6 +115,14 @@ async function assertPrivateDenied(db, label) {
   );
 }
 
+async function assertSalesDenied(db, label) {
+  await assertFails(getDoc(doc(db, "sales", "s1")), `${label}: leer sales/s1`);
+  await assertFails(getDocs(collection(db, "sales")), `${label}: listar sales`);
+  await assertFails(setDoc(doc(db, "sales", "s2"), { salePrice: 1 }), `${label}: crear sales`);
+  await assertFails(setDoc(doc(db, "sales", "s1"), { voided: true }, { merge: true }), `${label}: actualizar sales`);
+  await assertFails(deleteDoc(doc(db, "sales", "s1")), `${label}: borrar sales`);
+}
+
 async function assertUnknownCollectionDenied(db, label) {
   await assertFails(getDoc(doc(db, "otra", "x")), `${label}: leer otra/x`);
   await assertFails(getDocs(collection(db, "otra")), `${label}: listar otra`);
@@ -171,6 +180,10 @@ describeRules("reglas de Firestore", () => {
     it("no puede listar products_private con una consulta (getDocs)", async () => {
       await assertFails(getDocs(collection(visitorDb(), "products_private")));
     });
+
+    it("no puede leer, listar ni escribir sales (RF-25)", async () => {
+      await assertSalesDenied(visitorDb(), "visitante");
+    });
   });
 
   describe("usuario autenticado que no es admin", () => {
@@ -188,6 +201,10 @@ describeRules("reglas de Firestore", () => {
 
     it("no puede leer, listar ni escribir products_private", async () => {
       await assertPrivateDenied(otherDb(), "otro");
+    });
+
+    it("no puede leer, listar ni escribir sales (RF-25)", async () => {
+      await assertSalesDenied(otherDb(), "otro");
     });
   });
 
@@ -239,6 +256,15 @@ describeRules("reglas de Firestore", () => {
         setDoc(doc(db, "catalogs", "nuevo"), { name: "Renombrado" }, { merge: true }),
       );
       await assertSucceeds(deleteDoc(doc(db, "catalogs", "nuevo")));
+    });
+
+    it("puede leer y escribir sales (RF-25)", async () => {
+      const db = adminDb();
+      await assertSucceeds(getDoc(doc(db, "sales", "s1")));
+      await assertSucceeds(getDocs(collection(db, "sales")));
+      await assertSucceeds(setDoc(doc(db, "sales", "s2"), { productId: "p1", salePrice: 10 }));
+      await assertSucceeds(setDoc(doc(db, "sales", "s1"), { voided: true }, { merge: true }));
+      await assertSucceeds(deleteDoc(doc(db, "sales", "s2")));
     });
 
     it("no puede leer ni escribir una colección desconocida", async () => {

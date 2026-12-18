@@ -2,6 +2,7 @@
 import { db, fsM } from "./firebase.js";
 import { availabilityFor, normalizeStock, resolveStock, sellOne as stockSellOne, undoSale } from "./stock.js";
 import { saleWrite } from "./sale.js";
+import { buildSale } from "./sales.js";
 import { PAGE_SIZE } from "./paging.js";
 const { collection, doc, getDocs, getDoc, setDoc, writeBatch, runTransaction, query, orderBy, where, limit, startAfter, getCountFromServer, serverTimestamp } = fsM;
 
@@ -148,9 +149,12 @@ export async function saveProduct({ id, data, cost, stock, photos, thumb }) {
   return ref.id;
 }
 
-// RF-17: registrar una venta. Transacción sobre products_private y products.
-// Si no hay existencias (o el producto no existe) devuelve false sin escribir.
-export async function sellOne(id) {
+// RF-17 + RF-25: registrar una venta. En una sola transacción descuenta la
+// existencia (products_private y products), deriva la disponibilidad y crea el
+// documento de la venta en sales con el precio realmente cobrado (salePrice; si
+// no viene, el de lista) y el costo del momento. Si no hay existencias (o el
+// producto no existe) devuelve false sin escribir nada.
+export async function sellOne(id, { salePrice, note } = {}) {
   return runTransaction(db, async (tx) => {
     const privRef = doc(db, "products_private", id);
     const productRef = doc(db, "products", id);
@@ -163,15 +167,36 @@ export async function sellOne(id) {
     const write = saleWrite(next, serverTimestamp());
     tx.set(productRef, write.product, { merge: true });
     tx.set(privRef, write.priv, { merge: true });
+    const saleRef = doc(collection(db, "sales"));
+    tx.set(saleRef, {
+      ...buildSale({
+        id,
+        product: productSnap.data(),
+        priv: privSnap.exists() ? privSnap.data() : undefined,
+        salePrice,
+        note,
+      }),
+      soldAt: serverTimestamp(),
+    });
     return true;
   });
 }
 
-// RF-17: revertir una venta. Si no hay piezas vendidas devuelve false sin escribir.
-export async function undoOne(id) {
+// RF-25: anular una venta concreta. En una sola transacción marca el documento
+// de sales (voided/voidedAt), devuelve 1 a stock, resta 1 a sold del producto
+// y recalcula la disponibilidad. Si la venta ya estaba anulada (o no existe)
+// devuelve false sin escribir. Sustituye a undoOne.
+export async function voidSale(saleId) {
   return runTransaction(db, async (tx) => {
-    const privRef = doc(db, "products_private", id);
-    const productRef = doc(db, "products", id);
+    const saleRef = doc(db, "sales", saleId);
+    const saleSnap = await tx.get(saleRef);
+    if (!saleSnap.exists()) return false;
+    const sale = saleSnap.data();
+    if (sale.voided === true) return false;
+    const productId = sale.productId;
+    if (!productId) return false;
+    const privRef = doc(db, "products_private", productId);
+    const productRef = doc(db, "products", productId);
     const privSnap = await tx.get(privRef);
     const productSnap = await tx.get(productRef);
     if (!productSnap.exists()) return false;
@@ -179,10 +204,40 @@ export async function undoOne(id) {
     const next = undoSale(current);
     if (!next) return false;
     const write = saleWrite(next, serverTimestamp());
+    tx.set(saleRef, { voided: true, voidedAt: serverTimestamp() }, { merge: true });
     tx.set(productRef, write.product, { merge: true });
     tx.set(privRef, write.priv, { merge: true });
     return true;
   });
+}
+
+// RF-25: ventas del corte de caja en [start, end), más recientes primero.
+// Devuelve { items, truncated }; truncated es true cuando se alcanza el límite.
+function saleDate(v) {
+  if (v instanceof Date) return v;
+  if (v && typeof v.toDate === "function") {
+    const d = v.toDate();
+    return d instanceof Date ? d : new Date(d);
+  }
+  if (v && Number.isFinite(v.seconds)) return new Date(v.seconds * 1000 + Math.floor((v.nanoseconds ?? 0) / 1e6));
+  if (v == null) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export async function listSales({ start, end, limit: pageLimit = 500 } = {}) {
+  const size = Number.isFinite(pageLimit) && pageLimit > 0 ? Math.floor(pageLimit) : 500;
+  const constraints = [];
+  if (start) constraints.push(where("soldAt", ">=", start));
+  if (end) constraints.push(where("soldAt", "<", end));
+  constraints.push(orderBy("soldAt", "desc"));
+  constraints.push(limit(size));
+  const snap = await getDocs(query(collection(db, "sales"), ...constraints));
+  const items = snap.docs.map((d) => {
+    const data = d.data();
+    return { id: d.id, ...data, soldAt: saleDate(data.soldAt) };
+  });
+  return { items, truncated: items.length >= size };
 }
 
 export async function removeProduct(id) {

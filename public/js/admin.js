@@ -502,11 +502,10 @@ function productRowHTML(p, catalogs, priv) {
   const viewBtn = `<a class="btn ghost" href="#/producto/${encodeURIComponent(p.id)}">Ver</a>`;
   const editBtn = `<button type="button" class="btn ghost" data-edit="${h(p.id)}">${iconHTML("fi-rr-edit")}Editar</button>`;
   const sellBtn = `<button type="button" class="btn ghost" data-sell="${h(p.id)}"${stock === 0 ? " disabled" : ""}>${iconHTML("fi-rr-shopping-cart")}Registrar venta</button>`;
-  const undoBtn = `<button type="button" class="btn ghost" data-undo="${h(p.id)}"${sold === 0 ? " disabled" : ""}>${iconHTML("fi-rr-undo")}Revertir venta</button>`;
   const delBtn = `<button type="button" class="btn danger" data-del="${h(p.id)}">${iconHTML("fi-rr-trash")}Borrar</button>`;
   return `<div class="arow"><img src="${h(p.thumb)}" alt=""><div class="n"><strong>${h(p.name)}</strong><br><small>${formatPrice(p.price, APP)} · ${h(catalogName)} · Existencias: ${h(String(stock))} · Vendidas: ${h(String(sold))}</small></div>
-      <div class="arow-desktop">${viewBtn}${editBtn}${sellBtn}${undoBtn}${delBtn}</div>
-      <div class="arow-mobile">${sellBtn}<details class="row-menu"><summary class="btn ghost row-menu-toggle" aria-label="Más acciones">⋯</summary><div class="row-menu-list">${viewBtn}${editBtn}${undoBtn}${delBtn}</div></details></div></div>`;
+      <div class="arow-desktop">${viewBtn}${editBtn}${sellBtn}${delBtn}</div>
+      <div class="arow-mobile">${sellBtn}<details class="row-menu"><summary class="btn ghost row-menu-toggle" aria-label="Más acciones">⋯</summary><div class="row-menu-list">${viewBtn}${editBtn}${delBtn}</div></details></div></div>`;
 }
 
 function renderInventory(list, catalogs, priv) {
@@ -583,22 +582,6 @@ function bindInventory(list, catalogs, priv) {
       try {
         const ok = await store.sellOne(sellBtn.dataset.sell);
         currentCtx.toast(ok ? "Venta registrada" : "No se pudo registrar");
-        if (ok) await showAdmin(currentCtx);
-      } catch (err) { currentCtx.toast(describeError(err)); }
-      return;
-    }
-    const undoBtn = e.target.closest("[data-undo]");
-    if (undoBtn) {
-      const p = list.find((x) => x.id === undoBtn.dataset.undo);
-      if (!(await confirmAction({
-        type: "info",
-        title: "Revertir venta",
-        message: p ? `¿Revertir la última venta de «${p.name}»?` : "¿Revertir la última venta de este producto?",
-        opener: undoBtn,
-      }))) return;
-      try {
-        const ok = await store.undoOne(undoBtn.dataset.undo);
-        currentCtx.toast(ok ? "Venta revertida" : "No se pudo registrar");
         if (ok) await showAdmin(currentCtx);
       } catch (err) { currentCtx.toast(describeError(err)); }
       return;

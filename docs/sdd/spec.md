@@ -136,6 +136,16 @@
   - Borrar un producto, registrar una venta, revertir una venta y asignar el catálogo a productos antiguos piden confirmación en una alerta modal (botones Cancelar y Confirmar; borrar es de tipo peligro).
   - Las alertas se cierran con Esc, con el botón ×, y las de confirmación no ejecutan la acción si se cierran así; el foco vuelve al elemento que las abrió; son accesibles (`role="alertdialog"`, `aria-labelledby` y `aria-describedby`) y en móvil tienen botones a ancho completo.
   - Los avisos pequeños (venta registrada, catálogo creado, sitio actualizado) siguen siendo toasts.
+- **RF-25 Registro de ventas y corte de caja**: cada «Registrar venta» crea además un registro inmutable de la venta en la colección `sales` (solo admin), en la misma transacción que descuenta la existencia, para poder hacer un corte de caja con el precio realmente cobrado. La pestaña Ventas (RF-26, más adelante) usa estos registros.
+  - Cada venta es un documento en `sales/{id}` con: `productId`, `productName`, `catalogId` (resuelto con `catalogOf` de `catalogs.js`), `listPrice` (precio de lista del producto), `salePrice` (precio real cobrado; si no se indica, el de lista), `unitCost` (costo privado del momento de la venta, o `null` si no existe o no es un número finito), `profit` (`salePrice − unitCost`, o `null` si no hay costo), `note` (texto recortado, máximo 140 caracteres), `soldAt` (`serverTimestamp`) y `voided` (`false`). `listPrice`, `salePrice`, `unitCost` y `profit` se guardan redondeados a 2 decimales. El costo y la ganancia de la venta quedan congelados en el registro aunque el costo del producto cambie después.
+  - El registro se crea en la **misma transacción** que resta 1 a `stock` y suma 1 a `sold` en `products_private/{id}` y recalcula la `availability` pública: o se descuenta la existencia y se crea la venta, o no se escribe nada.
+  - Criterios:
+    - Dada una venta con precio real distinto al de lista (p. ej. lista 550, vendido en 500, costo 400), el registro guarda ambos precios y `profit` 100.
+    - Dado que el costo del producto cambia después de la venta, `unitCost` y `profit` de la venta no cambian.
+    - Con `stock = 0`, registrar una venta devuelve `false` sin escribir ni el descuento ni el registro.
+    - Anular una venta (`voidSale`) marca el registro con `voided: true` y `voidedAt`, devuelve 1 a `stock` y resta 1 a `sold` del producto y recalcula la disponibilidad, todo en una transacción; un registro ya anulado no se puede anular otra vez: `voidSale` devuelve `false` sin escribir. La reversión desde el inventario deja de existir como «Revertir venta» (`undoOne` se retira): revertir es anular una venta concreta desde el corte de caja.
+    - El público no puede leer ni escribir `sales` (regla `isAdmin()`): el precio real, el costo y la ganancia de cada venta son datos privados del dueño.
+  - La lógica pura vive en `sales.js` (sin DOM ni Firebase): `validateSalePrice` (precio real válido si parsea con `parsePrice`, es mayor que 0 y no mayor que 10000000), `buildSale` (datos de la venta sin `soldAt`), `summarizeSales` (totales del corte ignorando las anuladas, con desglose por catálogo), `rangeFor` (presets `today`, `yesterday`, `last7`, `month` y `custom`, con límites de día locales y `end` exclusivo) y `salesToCsv` (exportación CSV en español con escape de fórmulas). En `store.js`: `sellOne(id, { salePrice, note })`, `voidSale(saleId)` y `listSales({ start, end, limit })`.
 
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
@@ -222,6 +232,10 @@
 - Dada una foto que no se puede dejar bajo 700 KB, entonces se rechaza con un mensaje claro y no se guarda nada; cada error de foto se muestra en el campo de fotografías sin detener el resto (RF-22).
 - Dadas varias fotos en el formulario, entonces el admin puede pulsar «Hacer portada» para mover una al primer lugar y la miniatura se genera de esa primera foto; el máximo sigue siendo 4 (RF-22).
 - Dados el producto A (catálogo juguetes, costo 500, precio 550, stock 2, sold 0) y el B (catálogo herramientas, costo 5000, precio 5050, stock 2, sold 0), entonces en la pestaña Resumen, debajo de las tarjetas globales, la sección «Por catálogo» muestra Juguetes inversión 1000 y ganancia esperada 100, Herramientas inversión 10000 y ganancia esperada 100, total inversión 11000, ganancia 200 y margen 1,8%, distribución de la inversión 9,1% y 90,9%, y la suma de las inversiones por catálogo es igual a la inversión total (RF-23).
+- Dada una venta registrada con precio real 500 sobre un producto de lista 550 y costo 400, entonces el documento en `sales` guarda `listPrice` 550, `salePrice` 500, `unitCost` 400, `profit` 100 y `voided` false, y esos costo y ganancia no cambian si después cambia el costo del producto (RF-25).
+- Dado un producto con `stock` 0, cuando se intenta registrar una venta, entonces no se crea ningún documento en `sales` ni se mueven los contadores (RF-25).
+- Dada una venta ya anulada, cuando se vuelve a anular, entonces la operación devuelve false sin escribir; al anular una venta vigente, el producto recupera 1 de `stock`, pierde 1 de `sold` y su disponibilidad se recalcula (RF-25).
+- Dado un visitante o un usuario autenticado que no es admin, entonces no puede leer, listar ni escribir la colección `sales` (RF-25).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins.

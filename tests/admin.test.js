@@ -84,7 +84,7 @@ test("RF-21: cada fila de inventario tiene Registrar venta y menú ⋯ con las d
   assert.match(row, /<details class="row-menu"/, "menú details");
   assert.match(row, /⋯/, "símbolo de menú");
   assert.match(row, /data-edit=/, "Editar en el menú");
-  assert.match(row, /data-undo=/, "Revertir venta en el menú");
+  assert.doesNotMatch(row, /data-undo=/, "sin Revertir venta: revertir es anular la venta (RF-25)");
   assert.match(row, /data-del=/, "Borrar en el menú");
   assert.match(row, /href="#\/producto\//, "Ver en el menú");
 });

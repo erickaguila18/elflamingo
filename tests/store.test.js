@@ -37,8 +37,32 @@ const readDocs = (ref) => {
     .filter(([path]) => path.startsWith(`${ref.path}/`) && path.split("/").length === ref.path.split("/").length + 1)
     .map(([path, data]) => ({ id: path.split("/").pop(), data: () => data }));
   const constraints = ref.constraints ?? [];
-  const filter = constraints.find((c) => c.type === "where");
-  if (filter) list = list.filter((d) => d.data()[filter.args[0]] === filter.args[2]);
+  const filters = constraints.filter((c) => c.type === "where");
+  if (filters.length) {
+    list = list.filter((d) =>
+      filters.every((f) => {
+        const v = d.data()[f.args[0]];
+        const target = f.args[2];
+        switch (f.args[1]) {
+          case ">=": return v >= target;
+          case "<=": return v <= target;
+          case ">": return v > target;
+          case "<": return v < target;
+          default: return v === target;
+        }
+      }),
+    );
+  }
+  const order = constraints.find((c) => c.type === "orderBy");
+  if (order) {
+    const [field, dir] = order.args;
+    list = [...list].sort((a, b) => {
+      const av = a.data()[field];
+      const bv = b.data()[field];
+      const cmp = av < bv ? -1 : av > bv ? 1 : 0;
+      return dir === "desc" ? -cmp : cmp;
+    });
+  }
   const after = constraints.find((c) => c.type === "startAfter");
   if (after?.cursor) {
     const idx = list.findIndex((d) => d.id === after.cursor.id);
@@ -96,26 +120,61 @@ const reset = (initial = {}) => { calls = []; queries = []; docs = { ...initial 
 const writes = () => calls.filter((c) => c[0] === "tx.set");
 const PRODUCT_KEYS = ["availability", "updatedAt"];
 
-test("sellOne: transacción; resta stock, suma sold y deriva la disponibilidad", async () => {
+test("sellOne: transacción; resta stock, suma sold, deriva la disponibilidad y crea la venta con precio real", async () => {
   reset({
-    "products/p1": { availability: "disponible" },
-    "products_private/p1": { cost: 60, stock: 2, sold: 1 },
+    "products/p1": { name: "Perfume X", price: 550, catalogId: "perfumes", availability: "disponible" },
+    "products_private/p1": { cost: 400, stock: 2, sold: 1 },
   });
 
-  const ok = await store.sellOne("p1");
+  const ok = await store.sellOne("p1", { salePrice: 500, note: "  Cliente frecuente  " });
   assert.equal(ok, true);
 
   const list = writes();
-  assert.equal(list.length, 2, "escribe los dos documentos");
+  assert.equal(list.length, 3, "escribe products, products_private y sales");
   const product = list.find((c) => c[1].path === "products/p1");
   const priv = list.find((c) => c[1].path === "products_private/p1");
-  assert.ok(product && priv, "products y products_private");
+  const sale = list.find((c) => c[1].path === "sales/new1");
+  assert.ok(product && priv && sale, "products, products_private y sales");
 
   assert.deepEqual(Object.keys(product[2]).sort(), PRODUCT_KEYS.sort());
   assert.deepEqual(product[2], { availability: "disponible", updatedAt: TS });
   assert.deepEqual(product[3], { merge: true });
   assert.deepEqual(priv[2], { stock: 1, sold: 2, soldAt: TS });
   assert.deepEqual(priv[3], { merge: true });
+  assert.deepEqual(sale[2], {
+    productId: "p1",
+    productName: "Perfume X",
+    catalogId: "perfumes",
+    listPrice: 550,
+    salePrice: 500,
+    unitCost: 400,
+    profit: 100,
+    note: "Cliente frecuente",
+    voided: false,
+    soldAt: TS,
+  });
+});
+
+test("sellOne: sin salePrice la venta guarda el precio de lista y, sin costo, unitCost/profit null", async () => {
+  reset({
+    "products/p1": { name: "Pelota", price: 200, availability: "disponible" },
+    "products_private/p1": { stock: 1, sold: 0 },
+  });
+
+  assert.equal(await store.sellOne("p1"), true);
+  const sale = writes().find((c) => c[1].path === "sales/new1");
+  assert.deepEqual(sale[2], {
+    productId: "p1",
+    productName: "Pelota",
+    catalogId: "juguetes",
+    listPrice: 200,
+    salePrice: 200,
+    unitCost: null,
+    profit: null,
+    note: "",
+    voided: false,
+    soldAt: TS,
+  });
 });
 
 test("sellOne: al llegar a 0 con ventas queda vendido", async () => {
@@ -151,27 +210,92 @@ test("sellOne: producto antiguo sin stock se resuelve con legacyStock", async ()
   assert.equal(calls.length, 0);
 });
 
-test("undoOne: transacción; suma stock, resta sold y vuelve a disponible", async () => {
+test("voidSale: transacción; marca la venta, suma stock, resta sold y vuelve a disponible", async () => {
   reset({
+    "sales/s1": { productId: "p1", productName: "Perfume X", salePrice: 500, unitCost: 400, profit: 100, voided: false },
     "products/p1": { availability: "vendido" },
     "products_private/p1": { cost: 60, stock: 0, sold: 2 },
   });
 
-  assert.equal(await store.undoOne("p1"), true);
-  const product = writes().find((c) => c[1].path === "products/p1");
-  const priv = writes().find((c) => c[1].path === "products_private/p1");
+  assert.equal(await store.voidSale("s1"), true);
+  const list = writes();
+  assert.equal(list.length, 3, "escribe sales, products y products_private");
+  const sale = list.find((c) => c[1].path === "sales/s1");
+  const product = list.find((c) => c[1].path === "products/p1");
+  const priv = list.find((c) => c[1].path === "products_private/p1");
+  assert.deepEqual(sale[2], { voided: true, voidedAt: TS });
+  assert.deepEqual(sale[3], { merge: true });
   assert.deepEqual(product[2], { availability: "disponible", updatedAt: TS });
   assert.deepEqual(priv[2], { stock: 1, sold: 1, soldAt: TS });
 });
 
-test("undoOne: con sold 0 devuelve false sin escribir", async () => {
+test("voidSale: una venta ya anulada devuelve false sin escribir", async () => {
   reset({
+    "sales/s1": { productId: "p1", salePrice: 500, voided: true, voidedAt: "ayer" },
     "products/p1": { availability: "disponible" },
     "products_private/p1": { cost: 60, stock: 2, sold: 0 },
   });
 
-  assert.equal(await store.undoOne("p1"), false);
+  assert.equal(await store.voidSale("s1"), false);
   assert.equal(calls.length, 0);
+});
+
+test("voidSale: venta inexistente devuelve false sin escribir", async () => {
+  reset({ "products/p1": { availability: "disponible" } });
+  assert.equal(await store.voidSale("nope"), false);
+  assert.equal(calls.length, 0);
+});
+
+test("listSales: filtra por rango [start, end), ordena por soldAt desc y marca truncated al llegar al límite", async () => {
+  reset({
+    "sales/s1": { productId: "p1", salePrice: 100, soldAt: new Date(2026, 5, 10, 12, 0, 0) },
+    "sales/s3": { productId: "p3", salePrice: 300, soldAt: new Date(2026, 5, 20, 12, 0, 0) },
+    "sales/s2": { productId: "p2", salePrice: 200, soldAt: new Date(2026, 5, 17, 12, 0, 0) },
+    "sales/s4": { productId: "p4", salePrice: 400, soldAt: new Date(2026, 4, 31, 12, 0, 0) },
+  });
+
+  const start = new Date(2026, 5, 1);
+  const end = new Date(2026, 5, 18);
+  const { items, truncated } = await store.listSales({ start, end, limit: 2 });
+
+  const wheres = queries.at(-1).constraints.filter((c) => c.type === "where");
+  assert.deepEqual(wheres.map((w) => w.args), [
+    ["soldAt", ">=", start],
+    ["soldAt", "<", end],
+  ]);
+  assert.deepEqual(constraint("orderBy")?.args, ["soldAt", "desc"]);
+  assert.equal(constraint("limit")?.n, 2);
+
+  assert.deepEqual(items.map((s) => s.id), ["s2", "s1"], "desc dentro del rango y limitado");
+  assert.equal(truncated, true, "se alcanzó el límite");
+  assert.ok(items[0].soldAt instanceof Date);
+  assert.equal(items[0].soldAt.getTime(), new Date(2026, 5, 17, 12, 0, 0).getTime());
+  assert.equal(items[0].salePrice, 200);
+});
+
+test("listSales: sin llegar al límite truncated es false y el límite por defecto es 500", async () => {
+  reset({
+    "sales/s1": { productId: "p1", soldAt: new Date(2026, 5, 10) },
+    "sales/s2": { productId: "p2", soldAt: new Date(2026, 5, 12) },
+  });
+
+  const { items, truncated } = await store.listSales({ start: new Date(2026, 5, 1), end: new Date(2026, 5, 18) });
+
+  assert.equal(constraint("limit")?.n, 500);
+  assert.equal(truncated, false);
+  assert.equal(items.length, 2);
+  assert.ok(items.every((s) => s.soldAt instanceof Date), "soldAt siempre Date");
+});
+
+test("listSales: un soldAt tipo Timestamp se convierte a Date", async () => {
+  reset({
+    "sales/s1": { productId: "p1", soldAt: { toDate: () => new Date(2026, 5, 12, 8, 0, 0) } },
+  });
+
+  const { items } = await store.listSales({});
+  assert.equal(items.length, 1);
+  assert.ok(items[0].soldAt instanceof Date);
+  assert.equal(items[0].soldAt.getTime(), new Date(2026, 5, 12, 8, 0, 0).getTime());
 });
 
 test("saveProduct: deriva availability y conserva sold/soldAt al editar", async () => {
