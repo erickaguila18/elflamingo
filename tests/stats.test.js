@@ -26,6 +26,9 @@ test("ejemplo de la spec: A disponible 100/60 (stock 1) + B agotado 200/150 (sto
     profit: 40,
     marginPct: 40,
     realizedProfit: 0,
+    realizedFromSales: 0,
+    realizedEstimated: 0,
+    estimatedUnits: 0,
     pendingProfit: 40,
     byAvailability: {
       disponible: { count: 1, investment: 60, salesValue: 100, profit: 40 },
@@ -89,6 +92,9 @@ test("catálogo vacío: todos los totales son 0 y el margen no se muestra", () =
     profit: 0,
     marginPct: null,
     realizedProfit: 0,
+    realizedFromSales: 0,
+    realizedEstimated: 0,
+    estimatedUnits: 0,
     pendingProfit: 0,
     byAvailability: {
       disponible: { count: 0, investment: 0, salesValue: 0, profit: 0 },
@@ -478,6 +484,98 @@ test("RF-27 summarizeByCatalog cuenta los preorder en onRequest de su catálogo"
   assert.equal(perfumes.stats.investment, 0);
   assert.equal(r.rows.find((row) => row.catalog.id === "juguetes").stats.onRequest, 0);
   assert.equal(r.total.onRequest, 1);
+});
+
+/* ---------- totales de ventas reales (RF-28) ---------- */
+
+const RF28_PRODUCTS = [
+  { id: "a", price: 100, availability: "disponible", catalogId: "juguetes" },
+  { id: "b", price: 200, availability: "vendido", catalogId: "herramientas" },
+  { id: "c", availability: "pedido", fulfillment: "preorder", catalogId: "perfumes" },
+];
+const RF28_PRIV = {
+  a: { cost: 60, stock: 1, sold: 2, saleCount: 2, saleRevenue: 190, saleRevenueCosted: 190, saleCost: 120 },
+  b: { cost: 150, stock: 0, sold: 1 },
+  c: { stock: 0, sold: 1, saleCount: 1, saleRevenue: 300, saleRevenueCosted: 300, saleCost: 200 },
+};
+
+test("RF-28 ejemplo A, B y C: importes reales, antiguas, bajo pedido y totales", () => {
+  const r = summarize(RF28_PRODUCTS, RF28_PRIV);
+  assert.equal(r.investment, 530); // A 180 + B 150 + C 200
+  assert.equal(r.salesValue, 790); // A 290 + B 200 + C 300
+  assert.equal(r.profit, 260);
+  assert.equal(r.marginPct, 32.9);
+  assert.equal(r.realizedFromSales, 170); // A 70 + C 100
+  assert.equal(r.realizedEstimated, 50); // B antigua
+  assert.equal(r.realizedProfit, 220);
+  assert.equal(r.pendingProfit, 40);
+  assert.equal(r.profit, r.realizedProfit + r.pendingProfit);
+  assert.equal(r.stockUnits, 1);
+  assert.equal(r.soldUnits, 4);
+  assert.equal(r.estimatedUnits, 1);
+  assert.equal(r.onRequest, 1);
+  assert.deepEqual(r.byAvailability.disponible, { count: 1, investment: 180, salesValue: 290, profit: 110 });
+  assert.deepEqual(r.byAvailability.vendido, { count: 1, investment: 150, salesValue: 200, profit: 50 });
+});
+
+test("RF-28 sin totales: todas las unidades vendidas son antiguas, como antes", () => {
+  const r = summarize([{ id: "a", price: 100, availability: "disponible" }], { a: { cost: 60, stock: 3, sold: 2 } });
+  assert.equal(r.realizedFromSales, 0);
+  assert.equal(r.realizedEstimated, 80);
+  assert.equal(r.realizedProfit, 80);
+  assert.equal(r.estimatedUnits, 2);
+  assert.equal(r.pendingProfit, 120);
+  assert.equal(r.investment, 300);
+  assert.equal(r.salesValue, 500);
+});
+
+test("RF-28 venta sin costo: cuenta como registrada pero no entra en los importes", () => {
+  const r = summarize(
+    [{ id: "a", price: 100, availability: "disponible" }],
+    { a: { cost: 60, stock: 1, sold: 1, saleCount: 1, saleRevenue: 100, saleRevenueCosted: 0, saleCost: 0 } },
+  );
+  assert.equal(r.investment, 60);
+  assert.equal(r.salesValue, 100);
+  assert.equal(r.realizedFromSales, 0);
+  assert.equal(r.realizedEstimated, 0);
+  assert.equal(r.estimatedUnits, 0);
+  assert.equal(r.pendingProfit, 40);
+  assert.equal(r.profit, 40);
+  assert.equal(r.soldUnits, 1);
+});
+
+test("RF-28 saleCount mayor que sold: no hay unidades antiguas ni negativos", () => {
+  const r = summarize(
+    [{ id: "a", price: 100, availability: "disponible" }],
+    { a: { cost: 60, stock: 2, sold: 1, saleCount: 3, saleRevenue: 250, saleRevenueCosted: 250, saleCost: 180 } },
+  );
+  assert.equal(r.estimatedUnits, 0);
+  assert.equal(r.realizedEstimated, 0);
+  assert.equal(r.realizedFromSales, 70);
+  assert.equal(r.investment, 300); // 60×2 + 180
+  assert.equal(r.salesValue, 450); // 100×2 + 250
+  assert.equal(r.pendingProfit, 80);
+  assert.equal(r.profit, 150);
+});
+
+test("RF-28 summarizeByCatalog: los totales reales se reparten por catálogo y suman el total", () => {
+  const r = summarizeByCatalog(RF28_PRODUCTS, RF28_PRIV, CATALOGS);
+  const byId = Object.fromEntries(r.rows.map((row) => [row.catalog.id, row.stats]));
+  assert.equal(byId.juguetes.investment, 180);
+  assert.equal(byId.juguetes.realizedFromSales, 70);
+  assert.equal(byId.juguetes.estimatedUnits, 0);
+  assert.equal(byId.herramientas.investment, 150);
+  assert.equal(byId.herramientas.realizedEstimated, 50);
+  assert.equal(byId.herramientas.estimatedUnits, 1);
+  assert.equal(byId.perfumes.investment, 200);
+  assert.equal(byId.perfumes.salesValue, 300);
+  assert.equal(byId.perfumes.realizedFromSales, 100);
+  assert.equal(byId.perfumes.onRequest, 1);
+  assert.equal(byId.perfumes.soldUnits, 1);
+  assert.equal(r.rows.reduce((acc, row) => acc + row.stats.investment, 0), r.total.investment);
+  assert.equal(r.rows.reduce((acc, row) => acc + row.stats.salesValue, 0), r.total.salesValue);
+  assert.equal(r.total.realizedFromSales, 170);
+  assert.equal(r.total.estimatedUnits, 1);
 });
 
 test("compatibilidad: un mapa { id: cost } se interpreta con legacyStock", () => {

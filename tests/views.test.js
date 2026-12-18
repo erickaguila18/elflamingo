@@ -775,3 +775,39 @@ test("salesRowHTML: columnas con data-label y botón Anular solo en vigentes", (
   assert.ok(row.includes("Cliente frecuente"), "nota");
   assert.ok(row.includes("Perfumes"), "catálogo resuelto");
 });
+
+/* ---------- nota de unidades antiguas (RF-28) ---------- */
+
+test("RF-28 summaryHTML: nota singular con 1 unidad antigua y sin nota con 0", () => {
+  const una = summaryHTML(summarize(
+    [{ id: "b", price: 200, availability: "vendido" }],
+    { b: { cost: 150, stock: 0, sold: 1 } },
+  ));
+  assert.ok(una.includes("Incluye 1 pieza vendida antes del registro de ventas, calculada al precio de lista."), "singular");
+  assert.ok(!una.includes("piezas vendidas antes del registro"), "sin plural");
+
+  const ninguna = summaryHTML(summaryAB());
+  assert.ok(!ninguna.includes("antes del registro de ventas"), "con 0 no hay nota");
+});
+
+test("RF-28 summaryHTML: nota plural con varias unidades antiguas", () => {
+  const html = summaryHTML(summarize(
+    [{ id: "a", price: 100, availability: "disponible" }],
+    { a: { cost: 60, stock: 1, sold: 3, saleCount: 1, saleRevenue: 90, saleRevenueCosted: 90, saleCost: 60 } },
+  ));
+  assert.ok(html.includes("Incluye 2 piezas vendidas antes del registro de ventas, calculadas al precio de lista."), "plural");
+});
+
+test("RF-28 catalogSummaryHTML: nota de unidades antiguas en la tarjeta del catálogo", () => {
+  const productos = [
+    { id: "a", price: 100, availability: "disponible", catalogId: "juguetes" },
+    { id: "b", price: 200, availability: "vendido", catalogId: "herramientas" },
+  ];
+  const result = summarizeByCatalog(productos, {
+    a: { cost: 60, stock: 1, sold: 2, saleCount: 2, saleRevenue: 190, saleRevenueCosted: 190, saleCost: 120 },
+    b: { cost: 150, stock: 0, sold: 1 },
+  }, CATALOGS23);
+  const html = catalogSummaryHTML(result, investmentShares(result.rows));
+  assert.ok(html.includes("Incluye 1 pieza vendida antes del registro de ventas, calculada al precio de lista."), "nota en Herramientas");
+  assert.equal(html.split("antes del registro de ventas").length - 1, 1, "solo el catálogo con antiguas muestra la nota");
+});

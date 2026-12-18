@@ -2,7 +2,7 @@
 import { db, fsM } from "./firebase.js";
 import { availabilityFor, normalizeStock, resolveStock, sellOne as stockSellOne, undoSale, fulfillmentOf, sellPreorder, undoPreorder } from "./stock.js";
 import { saleWrite } from "./sale.js";
-import { buildSale, validateSaleCost } from "./sales.js";
+import { buildSale, validateSaleCost, saleDelta, applyDelta, countersFromSales } from "./sales.js";
 import { PAGE_SIZE } from "./paging.js";
 const { collection, doc, getDocs, getDoc, setDoc, writeBatch, runTransaction, query, orderBy, where, limit, startAfter, getCountFromServer, serverTimestamp, deleteField } = fsM;
 
@@ -69,13 +69,19 @@ export async function getCost(id) {
   return s.exists() ? s.data().cost : null;
 }
 
-// RF-10 + RF-17: lee toda la colección products_private (solo admin).
-// Devuelve {id: {cost, stock, sold}}.
+// RF-10 + RF-17 + RF-28: lee toda la colección products_private (solo admin).
+// Devuelve {id: {cost, stock, sold, saleCount, saleRevenue, saleRevenueCosted,
+// saleCost}}; los cuatro totales de ventas van en 0 si faltan o no son numéricos.
 export async function listPrivate() {
   const snap = await getDocs(collection(db, "products_private"));
+  const num0 = (v) => (Number.isFinite(v) ? v : 0);
   return Object.fromEntries(snap.docs.map((d) => {
-    const { cost, stock, sold } = d.data();
-    return [d.id, { cost, stock, sold }];
+    const { cost, stock, sold, saleCount, saleRevenue, saleRevenueCosted, saleCost } = d.data();
+    return [d.id, {
+      cost, stock, sold,
+      saleCount: num0(saleCount), saleRevenue: num0(saleRevenue),
+      saleRevenueCosted: num0(saleRevenueCosted), saleCost: num0(saleCost),
+    }];
   }));
 }
 
@@ -175,11 +181,12 @@ export async function sellOne(id, { salePrice, note, unitCost } = {}) {
       const next = sellPreorder({ sold: current.sold });
       if (!next) return false;
       const ts = serverTimestamp();
+      const saleData = buildSale({ id, product, priv: privData, salePrice, note, fulfillment: "preorder", unitCost: costCheck.value });
       tx.set(productRef, { availability: "pedido", updatedAt: ts }, { merge: true });
-      tx.set(privRef, { stock: 0, sold: next.sold, soldAt: ts }, { merge: true });
+      tx.set(privRef, { stock: 0, sold: next.sold, soldAt: ts, ...applyDelta(privData, saleDelta(saleData, 1)) }, { merge: true });
       const saleRef = doc(collection(db, "sales"));
       tx.set(saleRef, {
-        ...buildSale({ id, product, priv: privData, salePrice, note, fulfillment: "preorder", unitCost: costCheck.value }),
+        ...saleData,
         soldAt: serverTimestamp(),
       });
       return true;
@@ -188,18 +195,19 @@ export async function sellOne(id, { salePrice, note, unitCost } = {}) {
     const next = stockSellOne(current);
     if (!next) return false;
     const write = saleWrite(next, serverTimestamp());
+    const saleData = buildSale({
+      id,
+      product,
+      priv: privData,
+      salePrice,
+      note,
+      fulfillment: "stock",
+    });
     tx.set(productRef, write.product, { merge: true });
-    tx.set(privRef, write.priv, { merge: true });
+    tx.set(privRef, { ...write.priv, ...applyDelta(privData, saleDelta(saleData, 1)) }, { merge: true });
     const saleRef = doc(collection(db, "sales"));
     tx.set(saleRef, {
-      ...buildSale({
-        id,
-        product,
-        priv: privData,
-        salePrice,
-        note,
-        fulfillment: "stock",
-      }),
+      ...saleData,
       soldAt: serverTimestamp(),
     });
     return true;
@@ -224,7 +232,10 @@ export async function voidSale(saleId) {
     const privSnap = await tx.get(privRef);
     const productSnap = await tx.get(productRef);
     if (!productSnap.exists()) return false;
-    const current = resolveStock(productSnap.data(), privSnap.exists() ? privSnap.data() : {});
+    const privData = privSnap.exists() ? privSnap.data() : {};
+    const current = resolveStock(productSnap.data(), privData);
+    // RF-28: anular resta la venta de los totales del producto (nunca < 0).
+    const counters = applyDelta(privData, saleDelta(sale, -1));
     // RF-27: anular una venta de pedido usa undoPreorder y no devuelve existencias.
     if (sale.fulfillment === "preorder") {
       const nextPre = undoPreorder({ sold: current.sold });
@@ -232,7 +243,7 @@ export async function voidSale(saleId) {
       const ts = serverTimestamp();
       tx.set(saleRef, { voided: true, voidedAt: serverTimestamp() }, { merge: true });
       tx.set(productRef, { availability: "pedido", updatedAt: ts }, { merge: true });
-      tx.set(privRef, { stock: 0, sold: nextPre.sold, soldAt: ts }, { merge: true });
+      tx.set(privRef, { stock: 0, sold: nextPre.sold, soldAt: ts, ...counters }, { merge: true });
       return true;
     }
     const next = undoSale(current);
@@ -240,7 +251,7 @@ export async function voidSale(saleId) {
     const write = saleWrite(next, serverTimestamp());
     tx.set(saleRef, { voided: true, voidedAt: serverTimestamp() }, { merge: true });
     tx.set(productRef, write.product, { merge: true });
-    tx.set(privRef, write.priv, { merge: true });
+    tx.set(privRef, { ...write.priv, ...counters }, { merge: true });
     return true;
   });
 }
@@ -272,6 +283,33 @@ export async function listSales({ start, end, limit: pageLimit = 500 } = {}) {
     return { id: d.id, ...data, soldAt: saleDate(data.soldAt) };
   });
   return { items, truncated: items.length >= size };
+}
+
+// RF-28: reconstruye los totales de ventas por producto desde los registros
+// de sales (no anuladas). Escribe con merge en products_private los cuatro
+// totales de todos los productos con ventas y deja en 0 los de quienes tenían
+// totales distintos de 0 pero ya no tienen ventas válidas. Devuelve { updated }.
+export async function recalculateSaleCounters() {
+  const salesSnap = await getDocs(collection(db, "sales"));
+  const counters = countersFromSales(salesSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  const priv = await listPrivate();
+  const zero = { saleCount: 0, saleRevenue: 0, saleRevenueCosted: 0, saleCost: 0 };
+  const targets = Object.entries(counters).map(([id, c]) => [id, c]);
+  for (const [id, entry] of Object.entries(priv)) {
+    if (Object.hasOwn(counters, id)) continue;
+    if (entry.saleCount !== 0 || entry.saleRevenue !== 0 || entry.saleRevenueCosted !== 0 || entry.saleCost !== 0) {
+      targets.push([id, { ...zero }]);
+    }
+  }
+  let updated = 0;
+  for (let i = 0; i < targets.length; i += 400) {
+    const chunk = targets.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const [id, c] of chunk) batch.set(doc(db, "products_private", id), c, { merge: true });
+    await batch.commit();
+    updated += chunk.length;
+  }
+  return { updated };
 }
 
 export async function removeProduct(id) {

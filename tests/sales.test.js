@@ -7,6 +7,9 @@ import {
   summarizeSales,
   rangeFor,
   salesToCsv,
+  saleDelta,
+  applyDelta,
+  countersFromSales,
 } from "../public/js/sales.js";
 
 /* ---------- validateSalePrice ---------- */
@@ -386,4 +389,54 @@ test("salesToCsv RF-27: la columna Tipo dice Pedido en preorder y Existencia en 
   assert.ok(tipoIdx >= 0, "el encabezado lleva Tipo");
   assert.equal(rows[0].split(",")[tipoIdx], '"Pedido"');
   assert.equal(rows[1].split(",")[tipoIdx], '"Existencia"');
+});
+
+/* ---------- saleDelta / applyDelta / countersFromSales (RF-28) ---------- */
+
+test("saleDelta: venta con costo aporta a los cuatro totales; con signo -1 los resta", () => {
+  const sale = { productId: "a", salePrice: 500, unitCost: 400, voided: false };
+  assert.deepEqual(saleDelta(sale, 1), { saleCount: 1, saleRevenue: 500, saleRevenueCosted: 500, saleCost: 400 });
+  assert.deepEqual(saleDelta(sale, -1), { saleCount: -1, saleRevenue: -500, saleRevenueCosted: -500, saleCost: -400 });
+});
+
+test("saleDelta: venta sin costo (null o no numérico) solo aporta a saleCount y saleRevenue", () => {
+  for (const unitCost of [null, undefined, "400", NaN]) {
+    assert.deepEqual(
+      saleDelta({ productId: "a", salePrice: 200, unitCost }, 1),
+      { saleCount: 1, saleRevenue: 200, saleRevenueCosted: 0, saleCost: 0 },
+      `unitCost ${String(unitCost)}`,
+    );
+  }
+  assert.deepEqual(saleDelta({ salePrice: 50, unitCost: 0 }, 1), { saleCount: 1, saleRevenue: 50, saleRevenueCosted: 50, saleCost: 0 });
+});
+
+test("applyDelta: suma con redondeo a 2 decimales y nunca baja de 0", () => {
+  assert.deepEqual(
+    applyDelta({ saleCount: 1, saleRevenue: 10.1, saleRevenueCosted: 10.1, saleCost: 0.1 }, { saleCount: 1, saleRevenue: 10.1, saleRevenueCosted: 10.1, saleCost: 0.1 }),
+    { saleCount: 2, saleRevenue: 20.2, saleRevenueCosted: 20.2, saleCost: 0.2 },
+  );
+  assert.deepEqual(
+    applyDelta({ saleCount: 0, saleRevenue: 100, saleRevenueCosted: 100, saleCost: 60 }, { saleCount: -1, saleRevenue: -500, saleRevenueCosted: -500, saleCost: -400 }),
+    { saleCount: 0, saleRevenue: 0, saleRevenueCosted: 0, saleCost: 0 },
+    "ningún total queda por debajo de 0",
+  );
+  assert.deepEqual(applyDelta(null, saleDelta({ salePrice: 90, unitCost: 40 }, 1)), { saleCount: 1, saleRevenue: 90, saleRevenueCosted: 90, saleCost: 40 });
+  assert.deepEqual(applyDelta({}, { saleCount: 1, saleRevenue: 5, saleRevenueCosted: 0, saleCost: 0 }), { saleCount: 1, saleRevenue: 5, saleRevenueCosted: 0, saleCost: 0 });
+});
+
+test("countersFromSales: agrupa por productId las ventas no anuladas, con y sin costo", () => {
+  const counters = countersFromSales([
+    { productId: "a", salePrice: 500, unitCost: 400, voided: false },
+    { productId: "a", salePrice: 450, unitCost: 400, voided: false },
+    { productId: "a", salePrice: 9999, unitCost: 1, voided: true },
+    { productId: "b", salePrice: 200, unitCost: null, voided: false },
+    { productId: "b", salePrice: 100, unitCost: 60 },
+    { salePrice: 10, unitCost: 5, voided: false },
+  ]);
+  assert.deepEqual(counters, {
+    a: { saleCount: 2, saleRevenue: 950, saleRevenueCosted: 950, saleCost: 800 },
+    b: { saleCount: 2, saleRevenue: 300, saleRevenueCosted: 100, saleCost: 60 },
+  });
+  assert.deepEqual(countersFromSales([]), {});
+  assert.deepEqual(countersFromSales(null), {});
 });
