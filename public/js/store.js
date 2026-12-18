@@ -1,10 +1,10 @@
 // Modelo: products/{id} (+ /photos/{n}) público · products_private/{id} {cost, stock, sold} solo admin
 import { db, fsM } from "./firebase.js";
-import { availabilityFor, normalizeStock, resolveStock, sellOne as stockSellOne, undoSale } from "./stock.js";
+import { availabilityFor, normalizeStock, resolveStock, sellOne as stockSellOne, undoSale, fulfillmentOf, sellPreorder, undoPreorder } from "./stock.js";
 import { saleWrite } from "./sale.js";
-import { buildSale } from "./sales.js";
+import { buildSale, validateSaleCost } from "./sales.js";
 import { PAGE_SIZE } from "./paging.js";
-const { collection, doc, getDocs, getDoc, setDoc, writeBatch, runTransaction, query, orderBy, where, limit, startAfter, getCountFromServer, serverTimestamp } = fsM;
+const { collection, doc, getDocs, getDoc, setDoc, writeBatch, runTransaction, query, orderBy, where, limit, startAfter, getCountFromServer, serverTimestamp, deleteField } = fsM;
 
 export async function listProducts() {
   const snap = await getDocs(query(collection(db, "products"), orderBy("createdAt", "desc")));
@@ -131,9 +131,13 @@ export async function saveProduct({ id, data, cost, stock, photos, thumb }) {
   const pieces = normalizeStock(stock) ?? 0;
   const batch = writeBatch(db);
   if (id) (await getDocs(collection(db, "products", id, "photos"))).forEach((d) => batch.delete(d.ref));
+  // RF-27: bajo pedido sin precio público ni costo privado; availability "pedido".
+  const preorder = fulfillmentOf(data) === "preorder";
   const body = {
     ...data,
-    availability: availabilityFor(pieces, sold),
+    fulfillment: preorder ? "preorder" : "stock",
+    ...(preorder ? { price: deleteField() } : {}),
+    availability: preorder ? "pedido" : availabilityFor(pieces, sold),
     thumb,
     photoCount: photos.length,
     updatedAt: serverTimestamp(),
@@ -141,7 +145,7 @@ export async function saveProduct({ id, data, cost, stock, photos, thumb }) {
   if (!id) body.createdAt = serverTimestamp();
   batch.set(ref, body, { merge: true });
   // No se tocan sold ni soldAt de un producto existente; al crear se inicializa sold en 0.
-  const priv = { cost, stock: pieces };
+  const priv = preorder ? { cost: deleteField(), stock: 0 } : { cost, stock: pieces };
   if (!privSnap.exists()) priv.sold = 0;
   batch.set(privRef, priv, { merge: true });
   photos.forEach((p, i) => batch.set(doc(db, "products", ref.id, "photos", String(i)), { data: p, order: i }));
@@ -154,14 +158,33 @@ export async function saveProduct({ id, data, cost, stock, photos, thumb }) {
 // documento de la venta en sales con el precio realmente cobrado (salePrice; si
 // no viene, el de lista) y el costo del momento. Si no hay existencias (o el
 // producto no existe) devuelve false sin escribir nada.
-export async function sellOne(id, { salePrice, note } = {}) {
+export async function sellOne(id, { salePrice, note, unitCost } = {}) {
   return runTransaction(db, async (tx) => {
     const privRef = doc(db, "products_private", id);
     const productRef = doc(db, "products", id);
     const privSnap = await tx.get(privRef);
     const productSnap = await tx.get(productRef);
     if (!productSnap.exists()) return false;
-    const current = resolveStock(productSnap.data(), privSnap.exists() ? privSnap.data() : {});
+    const product = productSnap.data();
+    const privData = privSnap.exists() ? privSnap.data() : undefined;
+    // RF-27: venta bajo pedido con costo real; sin costo válido, false sin escribir.
+    if (fulfillmentOf(product) === "preorder") {
+      const costCheck = validateSaleCost(unitCost);
+      if (!costCheck.valid) return false;
+      const current = resolveStock(product, privData ?? {});
+      const next = sellPreorder({ sold: current.sold });
+      if (!next) return false;
+      const ts = serverTimestamp();
+      tx.set(productRef, { availability: "pedido", updatedAt: ts }, { merge: true });
+      tx.set(privRef, { stock: 0, sold: next.sold, soldAt: ts }, { merge: true });
+      const saleRef = doc(collection(db, "sales"));
+      tx.set(saleRef, {
+        ...buildSale({ id, product, priv: privData, salePrice, note, fulfillment: "preorder", unitCost: costCheck.value }),
+        soldAt: serverTimestamp(),
+      });
+      return true;
+    }
+    const current = resolveStock(product, privData ?? {});
     const next = stockSellOne(current);
     if (!next) return false;
     const write = saleWrite(next, serverTimestamp());
@@ -171,10 +194,11 @@ export async function sellOne(id, { salePrice, note } = {}) {
     tx.set(saleRef, {
       ...buildSale({
         id,
-        product: productSnap.data(),
-        priv: privSnap.exists() ? privSnap.data() : undefined,
+        product,
+        priv: privData,
         salePrice,
         note,
+        fulfillment: "stock",
       }),
       soldAt: serverTimestamp(),
     });
@@ -201,6 +225,16 @@ export async function voidSale(saleId) {
     const productSnap = await tx.get(productRef);
     if (!productSnap.exists()) return false;
     const current = resolveStock(productSnap.data(), privSnap.exists() ? privSnap.data() : {});
+    // RF-27: anular una venta de pedido usa undoPreorder y no devuelve existencias.
+    if (sale.fulfillment === "preorder") {
+      const nextPre = undoPreorder({ sold: current.sold });
+      if (!nextPre) return false;
+      const ts = serverTimestamp();
+      tx.set(saleRef, { voided: true, voidedAt: serverTimestamp() }, { merge: true });
+      tx.set(productRef, { availability: "pedido", updatedAt: ts }, { merge: true });
+      tx.set(privRef, { stock: 0, sold: nextPre.sold, soldAt: ts }, { merge: true });
+      return true;
+    }
     const next = undoSale(current);
     if (!next) return false;
     const write = saleWrite(next, serverTimestamp());

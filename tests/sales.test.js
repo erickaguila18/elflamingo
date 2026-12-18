@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   validateSalePrice,
+  validateSaleCost,
   buildSale,
   summarizeSales,
   rangeFor,
@@ -37,6 +38,21 @@ test("validateSalePrice: 0, negativos y textos no numéricos son inválidos", ()
   }
 });
 
+/* ---------- validateSaleCost (RF-27) ---------- */
+
+test("validateSaleCost: 0 o más es válido (número o texto), con el mensaje exacto si no", () => {
+  const msg = "Escribe el costo real de este pedido (0 o más).";
+  assert.deepEqual(validateSaleCost(0), { valid: true, value: 0, error: "" });
+  assert.deepEqual(validateSaleCost(400), { valid: true, value: 400, error: "" });
+  assert.deepEqual(validateSaleCost("400"), { valid: true, value: 400, error: "" });
+  assert.deepEqual(validateSaleCost("$1,250.50"), { valid: true, value: 1250.5, error: "" });
+  for (const v of [-1, "", "abc", null, undefined, NaN]) {
+    const r = validateSaleCost(v);
+    assert.equal(r.valid, false, String(v));
+    assert.equal(r.error, msg);
+  }
+});
+
 /* ---------- buildSale ---------- */
 
 test("buildSale: ejemplo lista 550, vendido en 500, costo 400 → ganancia 100", () => {
@@ -51,6 +67,7 @@ test("buildSale: ejemplo lista 550, vendido en 500, costo 400 → ganancia 100",
     productId: "p1",
     productName: "Perfume X",
     catalogId: "perfumes",
+    fulfillment: "stock",
     listPrice: 550,
     salePrice: 500,
     unitCost: 400,
@@ -118,6 +135,28 @@ test("buildSale: el id puede venir en el producto", () => {
   assert.equal(sale.productId, "p9");
 });
 
+test("RF-27 buildSale preorder: usa el unitCost dado, guarda fulfillment preorder y lista null sin precio", () => {
+  const sale = buildSale({
+    id: "p7",
+    product: { name: "Bajo pedido", price: null, catalogId: "juguetes", fulfillment: "preorder" },
+    priv: {},
+    salePrice: 900,
+    note: "Pedido",
+    fulfillment: "preorder",
+    unitCost: 600,
+  });
+  assert.equal(sale.fulfillment, "preorder");
+  assert.equal(sale.unitCost, 600);
+  assert.equal(sale.profit, 300);
+  assert.equal(sale.listPrice, null);
+  assert.equal(sale.salePrice, 900);
+});
+
+test("RF-27 buildSale: sin fulfillment explícito lo deriva del producto; por defecto stock", () => {
+  assert.equal(buildSale({ id: "p8", product: { name: "X", fulfillment: "preorder" }, salePrice: 100, unitCost: 40 }).fulfillment, "preorder");
+  assert.equal(buildSale({ id: "p8", product: { name: "X", price: 100 }, priv: { cost: 40 } }).fulfillment, "stock");
+});
+
 /* ---------- summarizeSales ---------- */
 
 const CATALOGS = [
@@ -145,6 +184,18 @@ test("summarizeSales: ejemplo del corte, sin costo y con una anulada ignorada", 
     { id: "juguetes", name: "Juguetes", count: 2, revenue: 800, cost: 400, profit: 100 },
     { id: "perfumes", name: "Perfumes", count: 1, revenue: 1000, cost: 600, profit: 400 },
   ]);
+});
+
+test("summarizeSales RF-27: una venta preorder suma con su costo real como las demás", () => {
+  const s = summarizeSales([
+    { catalogId: "juguetes", fulfillment: "preorder", salePrice: 900, unitCost: 600, profit: 300, voided: false },
+    { catalogId: "juguetes", fulfillment: "stock", salePrice: 100, unitCost: 40, profit: 60, voided: false },
+  ], CATALOGS);
+  assert.equal(s.count, 2);
+  assert.equal(s.revenue, 1000);
+  assert.equal(s.cost, 640);
+  assert.equal(s.profit, 360);
+  assert.equal(s.withoutCost, 0);
 });
 
 test("summarizeSales: sin ventas devuelve ceros y margen null", () => {
@@ -272,8 +323,8 @@ test("salesToCsv: encabezados, comillas duplicadas, comas y saltos dentro de cel
     },
   ];
   const expected = [
-    '"Fecha","Hora","Producto","Catálogo","Precio de lista","Precio de venta","Costo","Ganancia","Nota","Anulada"',
-    '"2026-06-17","09:05:03","Perfume ""X"", grande","Perfumes","550","500","400","100","línea1\nlínea2","No"',
+    '"Fecha","Hora","Producto","Catálogo","Tipo","Precio de lista","Precio de venta","Costo","Ganancia","Nota","Anulada"',
+    '"2026-06-17","09:05:03","Perfume ""X"", grande","Perfumes","Existencia","550","500","400","100","línea1\nlínea2","No"',
   ].join("\r\n");
   assert.equal(salesToCsv(sales, CATALOGS), expected);
 });
@@ -309,18 +360,30 @@ test("salesToCsv: las anuladas se incluyen como Sí; sin costo/ganancia van vac�
   // fórmulas neutralizadas con apóstrofe; catálogo desconocido usa su id
   assert.equal(
     rows[1],
-    `"2026-06-17","23:59:59","'=2+2","Juguetes","100","90","","","'@mención","Sí"`,
+    `"2026-06-17","23:59:59","'=2+2","Juguetes","Existencia","100","90","","","'@mención","Sí"`,
   );
   assert.equal(
     rows[2],
-    `"2026-06-18","00:00:00","'+oferta","desconocido","10","5","55","'-50","'-nota","No"`,
+    `"2026-06-18","00:00:00","'+oferta","desconocido","Existencia","10","5","55","'-50","'-nota","No"`,
   );
   assert.ok(csv.endsWith('"No"'), "sin salto de línea final");
 });
 
 test("salesToCsv: sin ventas solo va el encabezado; sin catalogs y sin fecha no rompe", () => {
-  const header = '"Fecha","Hora","Producto","Catálogo","Precio de lista","Precio de venta","Costo","Ganancia","Nota","Anulada"';
+  const header = '"Fecha","Hora","Producto","Catálogo","Tipo","Precio de lista","Precio de venta","Costo","Ganancia","Nota","Anulada"';
   assert.equal(salesToCsv([], CATALOGS), header);
   const csv = salesToCsv([{ productName: "Pelota", salePrice: 10 }]);
-  assert.equal(csv.split("\r\n")[1], '"","","Pelota","juguetes","","10","","","","No"');
+  assert.equal(csv.split("\r\n")[1], '"","","Pelota","juguetes","Existencia","","10","","","","No"');
+});
+
+test("salesToCsv RF-27: la columna Tipo dice Pedido en preorder y Existencia en el resto", () => {
+  const csv = salesToCsv([
+    { productName: "Pedido", catalogId: "juguetes", fulfillment: "preorder", salePrice: 900, unitCost: 600, profit: 300 },
+    { productName: "Normal", catalogId: "juguetes", salePrice: 100, unitCost: 40, profit: 60 },
+  ], CATALOGS);
+  const [header, ...rows] = csv.split("\r\n");
+  const tipoIdx = header.split(",").indexOf('"Tipo"');
+  assert.ok(tipoIdx >= 0, "el encabezado lleva Tipo");
+  assert.equal(rows[0].split(",")[tipoIdx], '"Pedido"');
+  assert.equal(rows[1].split(",")[tipoIdx], '"Existencia"');
 });

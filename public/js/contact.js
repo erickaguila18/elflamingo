@@ -22,9 +22,15 @@ export function normalizeWhatsapp(input) {
 export function buildMessage(product, { pageUrl = "", priceText = "" } = {}) {
   const name = String(product?.name ?? "");
   const precio = String(priceText ?? "");
-  let msg = product?.availability === "disponible"
-    ? `Hola, me interesa el producto "${name}" (${precio}). ¿Me das más información?`
-    : `Hola, vi el producto "${name}" y aparece agotado. ¿Cuándo vuelve a estar disponible?`;
+  let msg;
+  if (product?.availability === "pedido") {
+    // RF-27: cotización sin precio.
+    msg = `Hola, quisiera cotizar el producto "${name}". ¿Me das precio y tiempo de entrega?`;
+  } else if (product?.availability === "disponible") {
+    msg = `Hola, me interesa el producto "${name}" (${precio}). ¿Me das más información?`;
+  } else {
+    msg = `Hola, vi el producto "${name}" y aparece agotado. ¿Cuándo vuelve a estar disponible?`;
+  }
   if (pageUrl) msg += `\n${pageUrl}`;
   return msg;
 }

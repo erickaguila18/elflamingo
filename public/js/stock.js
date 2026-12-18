@@ -18,8 +18,16 @@ export function normalizeStock(value) {
   return null;
 }
 
-// Disponibilidad derivada: stock > 0 → disponible; 0/sold > 0 → vendido; 0/0 → agotado.
-export function availabilityFor(stock, sold) {
+// RF-27: tipo de cumplimiento del producto (público). "stock" por defecto.
+export const FULFILLMENTS = ["stock", "preorder"];
+
+export function fulfillmentOf(product) {
+  return product?.fulfillment === "preorder" ? "preorder" : "stock";
+}
+
+// Disponibilidad derivada: preorder → pedido; si no, stock > 0 → disponible; 0/sold > 0 → vendido; 0/0 → agotado.
+export function availabilityFor(stock, sold, fulfillment = "stock") {
+  if (fulfillment === "preorder") return "pedido";
   const s = normalizeStock(stock) ?? 0;
   const v = normalizeStock(sold) ?? 0;
   if (s > 0) return "disponible";
@@ -48,6 +56,22 @@ export function sellOne(entry) {
   const v = normalizeStock(sold);
   if (s === null || v === null || s === 0) return null;
   return { stock: s - 1, sold: v + 1 };
+}
+
+// RF-27: venta bajo pedido: no mueve existencias (stock 0) y suma 1 a sold.
+export function sellPreorder(entry) {
+  const { sold } = entry ?? {};
+  const v = normalizeStock(sold);
+  if (v === null) return null;
+  return { stock: 0, sold: v + 1 };
+}
+
+// RF-27: anular venta bajo pedido: stock sigue 0 y resta 1 a sold (no con sold 0).
+export function undoPreorder(entry) {
+  const { sold } = entry ?? {};
+  const v = normalizeStock(sold);
+  if (v === null || v === 0) return null;
+  return { stock: 0, sold: v - 1 };
 }
 
 // Revertir venta: suma 1 a stock y resta 1 a sold (no con sold 0).

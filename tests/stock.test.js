@@ -7,6 +7,10 @@ import {
   resolveStock,
   sellOne,
   undoSale,
+  FULFILLMENTS,
+  fulfillmentOf,
+  sellPreorder,
+  undoPreorder,
 } from "../public/js/stock.js";
 
 /* ---------- normalizeStock ---------- */
@@ -107,4 +111,39 @@ test("undoSale no se puede con sold 0 ni con datos inválidos", () => {
   assert.equal(undoSale({ stock: 3, sold: "x" }), null);
   assert.equal(undoSale({ stock: -1, sold: 1 }), null);
   assert.equal(undoSale(undefined), null);
+});
+
+/* ---------- bajo pedido (RF-27) ---------- */
+
+test("FULFILLMENTS es [stock, preorder] y fulfillmentOf solo acepta preorder exacto", () => {
+  assert.deepEqual(FULFILLMENTS, ["stock", "preorder"]);
+  assert.equal(fulfillmentOf({ fulfillment: "preorder" }), "preorder");
+  assert.equal(fulfillmentOf({ fulfillment: "stock" }), "stock");
+  assert.equal(fulfillmentOf({}), "stock");
+  assert.equal(fulfillmentOf({ fulfillment: "otro" }), "stock");
+  assert.equal(fulfillmentOf(null), "stock");
+  assert.equal(fulfillmentOf(undefined), "stock");
+});
+
+test("availabilityFor con preorder devuelve pedido siempre; sin el tercer argumento sigue RF-17", () => {
+  assert.equal(availabilityFor(0, 0, "preorder"), "pedido");
+  assert.equal(availabilityFor(3, 2, "preorder"), "pedido");
+  assert.equal(availabilityFor(0, 5, "preorder"), "pedido");
+  assert.equal(availabilityFor(1, 0, "stock"), "disponible");
+  assert.equal(availabilityFor(0, 1), "vendido");
+  assert.equal(availabilityFor(0, 0, "otro"), "agotado");
+});
+
+test("sellPreorder no cambia existencias (stock 0) y suma 1 a sold", () => {
+  assert.deepEqual(sellPreorder({ sold: 0 }), { stock: 0, sold: 1 });
+  assert.deepEqual(sellPreorder({ sold: 4 }), { stock: 0, sold: 5 });
+  assert.deepEqual(sellPreorder({ stock: 9, sold: 2 }), { stock: 0, sold: 3 });
+});
+
+test("undoPreorder resta 1 a sold sin devolver existencias; con sold 0 devuelve null", () => {
+  assert.deepEqual(undoPreorder({ sold: 3 }), { stock: 0, sold: 2 });
+  assert.deepEqual(undoPreorder({ sold: 1 }), { stock: 0, sold: 0 });
+  assert.equal(undoPreorder({ sold: 0 }), null);
+  assert.equal(undoPreorder({ sold: "x" }), null);
+  assert.equal(undoPreorder(undefined), null);
 });

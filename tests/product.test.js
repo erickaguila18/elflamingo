@@ -12,7 +12,7 @@ const fields = {
 
 test("recorta name y description y convierte price/cost con parsePrice", () => {
   assert.deepEqual(buildProduct(fields), {
-    data: { name: "Bolsa tejida", description: "Hecha a mano", price: 350 },
+    data: { name: "Bolsa tejida", description: "Hecha a mano", price: 350, fulfillment: "stock" },
     cost: 150,
     stock: 3,
   });
@@ -58,14 +58,40 @@ test("data no incluye cost ni availability (precios privados y estado derivado)"
   const r = buildProduct(fields);
   assert.ok(!("cost" in r.data));
   assert.ok(!("availability" in r.data));
-  assert.deepEqual(Object.keys(r.data).sort(), ["description", "name", "price"]);
+  assert.deepEqual(Object.keys(r.data).sort(), ["description", "fulfillment", "name", "price"]);
   assert.deepEqual(Object.keys(r).sort(), ["cost", "data", "stock"]);
 });
 
 test("incluye catalogId cuando viene en los campos", () => {
   const r = buildProduct({ ...fields, catalogId: "  perfumes  " });
   assert.equal(r.data.catalogId, "perfumes");
-  assert.deepEqual(Object.keys(r.data).sort(), ["catalogId", "description", "name", "price"]);
+  assert.deepEqual(Object.keys(r.data).sort(), ["catalogId", "description", "fulfillment", "name", "price"]);
+});
+
+test("RF-27 preorder: fields.preorder true → fulfillment preorder, price/cost null si vacíos, stock 0", () => {
+  const r = buildProduct({ name: "  Único  ", description: "", price: "", cost: "", stock: "5", preorder: true });
+  assert.deepEqual(r, {
+    data: { name: "Único", description: "", price: null, fulfillment: "preorder" },
+    cost: null,
+    stock: 0,
+  });
+  const r2 = buildProduct({ name: "Único", price: undefined, cost: null, preorder: true, catalogId: "perfumes" });
+  assert.equal(r2.data.price, null);
+  assert.equal(r2.cost, null);
+  assert.equal(r2.stock, 0);
+  assert.equal(r2.data.fulfillment, "preorder");
+});
+
+test("RF-27 preorder: si precio o costo vienen con valor se conservan parseados", () => {
+  const r = buildProduct({ ...fields, preorder: true, price: "$350", cost: "150" });
+  assert.equal(r.data.price, 350);
+  assert.equal(r.cost, 150);
+  assert.equal(r.stock, 0);
+});
+
+test("RF-27 normal: preorder false/ausente → fulfillment stock", () => {
+  assert.equal(buildProduct({ ...fields, preorder: false }).data.fulfillment, "stock");
+  assert.equal(buildProduct(fields).data.fulfillment, "stock");
 });
 
 test("acepta catalogId como segundo argumento y no incluye vacíos", () => {

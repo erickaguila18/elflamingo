@@ -16,6 +16,7 @@ test("ejemplo de la spec: A disponible 100/60 (stock 1) + B agotado 200/150 (sto
     available: 1,
     soldOut: 1,
     sold: 0,
+    onRequest: 0,
     stockUnits: 1,
     soldUnits: 0,
     withCost: 2,
@@ -78,6 +79,7 @@ test("catálogo vacío: todos los totales son 0 y el margen no se muestra", () =
     available: 0,
     soldOut: 0,
     sold: 0,
+    onRequest: 0,
     stockUnits: 0,
     soldUnits: 0,
     withCost: 0,
@@ -442,6 +444,40 @@ test("RF-23 investmentShares con inversión total 0 devuelve percent 0", () => {
   const sinCosto = { id: "s", price: 100, availability: "disponible", catalogId: "juguetes" };
   const r = summarizeByCatalog([sinCosto], { s: { stock: 2, sold: 0 } }, CATALOGS);
   assert.deepEqual(investmentShares(r.rows), [{ id: "juguetes", name: "Juguetes", percent: 0 }]);
+});
+
+test("RF-27 preorder: cuenta onRequest; no aporta existencias, importes ni withoutCost", () => {
+  const products = [
+    { id: "a", price: 100, availability: "disponible" },
+    { id: "p", availability: "pedido", fulfillment: "preorder" },
+    { id: "p2", availability: "pedido", fulfillment: "preorder", price: 999 },
+  ];
+  const r = summarize(products, {
+    a: { cost: 60, stock: 2, sold: 0 },
+    p: { stock: 0, sold: 3 },
+    p2: { cost: 500, stock: 5, sold: 2 },
+  });
+  assert.equal(r.totalProducts, 3);
+  assert.equal(r.onRequest, 2);
+  assert.equal(r.stockUnits, 2, "solo el normal aporta existencias");
+  assert.equal(r.soldUnits, 0);
+  assert.equal(r.withoutCost, 0, "los preorder sin costo no cuentan como sin costo");
+  assert.equal(r.investment, 120);
+  assert.equal(r.salesValue, 200);
+  assert.equal(r.available, 1);
+  assert.equal(r.byAvailability.disponible.count, 1);
+});
+
+test("RF-27 summarizeByCatalog cuenta los preorder en onRequest de su catálogo", () => {
+  const normal = { id: "a", price: 100, availability: "disponible", catalogId: "juguetes" };
+  const pedido = { id: "p", availability: "pedido", fulfillment: "preorder", catalogId: "perfumes" };
+  const r = summarizeByCatalog([normal, pedido], { a: { cost: 60, stock: 1, sold: 0 }, p: { stock: 0, sold: 1 } }, CATALOGS);
+  const perfumes = r.rows.find((row) => row.catalog.id === "perfumes");
+  assert.equal(perfumes.stats.onRequest, 1);
+  assert.equal(perfumes.stats.totalProducts, 1);
+  assert.equal(perfumes.stats.investment, 0);
+  assert.equal(r.rows.find((row) => row.catalog.id === "juguetes").stats.onRequest, 0);
+  assert.equal(r.total.onRequest, 1);
 });
 
 test("compatibilidad: un mapa { id: cost } se interpreta con legacyStock", () => {

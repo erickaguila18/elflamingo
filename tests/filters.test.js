@@ -112,6 +112,19 @@ test("name ordena con localeCompare en español", () => {
   assert.deepEqual(ids(filterProducts(SORTABLE, withFilters({ sort: "name" }))), ["a", "b", "c"]);
 });
 
+test("RF-27 sin precio numérico va al final en price-asc y en price-desc, y no aparece con filtro de precio", () => {
+  const list = [
+    { id: "pedido", name: "Bajo pedido", availability: "pedido", fulfillment: "preorder" },
+    { id: "barato", name: "Barato", price: 10, availability: "disponible" },
+    { id: "caro", name: "Caro", price: 99, availability: "disponible" },
+    { id: "sin-precio", name: "Sin precio", price: null, availability: "disponible" },
+  ];
+  assert.deepEqual(ids(filterProducts(list, withFilters({ sort: "price-asc" }))), ["barato", "caro", "pedido", "sin-precio"]);
+  assert.deepEqual(ids(filterProducts(list, withFilters({ sort: "price-desc" }))), ["caro", "barato", "pedido", "sin-precio"]);
+  assert.deepEqual(ids(filterProducts(list, withFilters({ minPrice: 0 }))), ["barato", "caro"]);
+  assert.deepEqual(ids(filterProducts(list, withFilters({ maxPrice: 1000 }))), ["barato", "caro"]);
+});
+
 /* ---------- contador de filtros activos ---------- */
 
 test("activeFilterCount no cuenta el texto de búsqueda", () => {

@@ -11,3 +11,4 @@ test("availabilityLabel", () => {
   assert.equal(availabilityLabel("otro"), "Agotado");
 });
 test("availabilityLabel vendido → Vendido", () => assert.equal(availabilityLabel("vendido"), "Vendido"));
+test("availabilityLabel pedido → Bajo pedido", () => assert.equal(availabilityLabel("pedido"), "Bajo pedido"));

@@ -168,6 +168,55 @@ test("RF-26: la pestaña Ventas usa rangeFor, listSales, summarizeSales, voidSal
   assert.match(ADMIN, /panel\("ventas"/, "panel ventas en showAdmin");
 });
 
+/* ---------- RF-27: interfaz bajo pedido ---------- */
+
+test("RF-27: interruptor #preorder tras Catálogo, con etiqueta visible y ayuda, y precio/costo/existencias ocultables", () => {
+  const tag = tagFor(createForm, "preorder");
+  assert.match(tag, /type="checkbox"/, "checkbox");
+  assert.ok(createForm.indexOf('id="catalogId"') < createForm.indexOf('id="preorder"'), "tras Catálogo");
+  assert.ok(createForm.indexOf('id="preorder"') < createForm.indexOf('id="price"'), "antes de Precio");
+  assert.match(createForm, /for="preorder"[^>]*>[\s\S]*?Producto bajo pedido \(sin precio ni existencias\)/, "etiqueta visible");
+  assert.match(createForm, /class="hint"[^>]*>[^<]*[Ss]in precio/, "texto de ayuda");
+  assert.ok(createForm.includes('id="priceCostFields"'), "bloque precio/costo");
+  assert.ok(createForm.includes('id="stockField"'), "bloque existencias");
+  assert.match(ADMIN, /getElementById\("priceCostFields"\)\.hidden\s*=\s*on/, "oculta precio/costo con hidden");
+  assert.match(ADMIN, /getElementById\("stockField"\)\.hidden\s*=\s*on/, "oculta existencias con hidden");
+  assert.match(ADMIN, /addEventListener\("change",\s*updPreorderFields\)/, "el interruptor reacciona al cambio");
+});
+
+test("RF-27: Se publicará como Bajo pedido al activar, interruptor activado al editar y preorder a buildProduct al guardar", () => {
+  assert.match(ADMIN, /Se publicará como: \$\{preorder \? "Bajo pedido"/, "preview Bajo pedido");
+  const edit = ADMIN.slice(ADMIN.indexOf("async function editProduct"), ADMIN.indexOf("async function onSave(e)"));
+  assert.match(edit, /getElementById\("preorder"\)\.checked\s*=\s*fulfillmentOf\(p\) === "preorder"/, "al editar preorder aparece activado");
+  const save = ADMIN.slice(ADMIN.indexOf("async function onSave(e)"), ADMIN.indexOf("export async function showAdmin"));
+  assert.match(save, /buildProduct\(\{[^}]*preorder:\s*document\.getElementById\("preorder"\)\.checked/, "buildProduct recibe preorder");
+});
+
+test("RF-27: la fila de inventario preorder muestra Bajo pedido, Precio: — y Vendidas, sin existencias, y Registrar venta siempre habilitado", () => {
+  const row = ADMIN.slice(ADMIN.indexOf("function productRowHTML"), ADMIN.indexOf("function renderInventory"));
+  assert.match(row, /fulfillmentOf\(p\) === "preorder"/, "detecta preorder");
+  assert.match(row, /Bajo pedido/, "etiqueta Bajo pedido");
+  assert.match(row, /Precio: —/, "Precio: — en lugar del precio");
+  assert.match(row, /Vendidas:/, "Vendidas: K");
+  assert.match(row, /!preorder && stock === 0 \? " disabled"/, "sin disabled para preorder");
+});
+
+test("RF-27: Registrar venta preorder pide precio vacío y costo real obligatorios, valida ambos y vende con unitCost", () => {
+  const inv = ADMIN.slice(ADMIN.indexOf("function bindInventory"), ADMIN.indexOf("/* ---------- Ventas"));
+  assert.match(ADMIN, /validateSaleCost/, "importa validateSaleCost");
+  assert.match(inv, /fulfillmentOf\(p\) === "preorder"/, "detecta preorder al vender");
+  assert.match(inv, /id:\s*"unitCost"[^}]*label:\s*"Costo real"[^}]*inputmode:\s*"decimal"[^}]*required:\s*true/, "Costo real obligatorio decimal");
+  assert.match(inv, /validateSaleCost\(/, "valida con validateSaleCost");
+  assert.match(inv, /validateSalePrice\(/, "valida con validateSalePrice");
+  assert.match(inv, /store\.sellOne\([^)]*\{[^}]*salePrice:[^}]*unitCost:/, "sellOne con salePrice, note y unitCost");
+});
+
+test("RF-27: estilos de la etiqueta bajo pedido y del interruptor (44 px)", () => {
+  assert.match(CSS, /\.tag-preorder\{[^}]*var\(--blue\)/, "etiqueta con --blue");
+  assert.match(CSS, /\.preorder-switch\{[^}]*min-height:44px/, "interruptor con área táctil >= 44px");
+  assert.match(CSS, /#preorder\{/, "estilo del checkbox");
+});
+
 test("RF-26: estilos del corte, anuladas, 6 pestañas a 360px y @media print", () => {
   assert.match(CSS, /\.sales-summary/, "tarjetas del corte");
   assert.match(CSS, /\.sales-table-wrap\{[^}]*overflow-x:auto/, "tabla con desplazamiento contenido");
