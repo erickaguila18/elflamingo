@@ -12,7 +12,7 @@ test("rutas conocidas", () => {
 });
 
 test("pestañas del panel admin", () => {
-  assert.deepEqual(ADMIN_TABS, ["resumen", "crear", "inventario", "catalogos", "sitio"]);
+  assert.deepEqual(ADMIN_TABS, ["resumen", "crear", "inventario", "ventas", "catalogos", "sitio"]);
   for (const tab of ADMIN_TABS) {
     assert.deepEqual(parseRoute(`#/admin/${tab}`), { name: "admin", tab });
   }

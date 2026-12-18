@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML, loadMoreHTML, drawerHTML, catalogSummaryHTML } from "../public/js/views.js";
+import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML, loadMoreHTML, drawerHTML, catalogSummaryHTML, salesReportHTML, salesRowHTML } from "../public/js/views.js";
+import { summarizeSales } from "../public/js/sales.js";
 import { summarize, summarizeByCatalog, investmentShares } from "../public/js/stats.js";
 import { resolveCatalogs } from "../public/js/catalogs.js";
 import { formatPrice, escapeHtml } from "../public/js/format.js";
@@ -610,4 +611,105 @@ test("drawerHTML escapa los textos dinámicos", () => {
   assert.ok(!html.includes("<script>"), "sin script inyectado");
   // El estado de sesión solo decide entre Admin y Panel; nunca pinta el objeto user.
   assert.ok(html.includes("Panel"), "con usuario truthy muestra Panel");
+});
+
+/* ---------- pestaña Ventas / corte de caja (RF-26) ---------- */
+
+const SALES_CATALOGS = [
+  { id: "juguetes", name: "Juguetes" },
+  { id: "perfumes", name: "Perfumes" },
+];
+const SALE_FECHA = new Date(2026, 5, 17, 9, 5, 0);
+const SALES_RF26 = [
+  {
+    id: "s1", productId: "p1", productName: "Perfume X", catalogId: "perfumes",
+    listPrice: 550, salePrice: 500, unitCost: 400, profit: 100, note: "Cliente frecuente",
+    soldAt: SALE_FECHA, voided: false,
+  },
+  {
+    id: "s2", productId: "p2", productName: "Pelota", catalogId: "juguetes",
+    listPrice: 200, salePrice: 200, unitCost: null, profit: null, note: "",
+    soldAt: SALE_FECHA, voided: false,
+  },
+  {
+    id: "s3", productId: "p3", productName: "<b>Perfume Y</b>", catalogId: "perfumes",
+    listPrice: 999, salePrice: 999, unitCost: 1, profit: 998, note: "<script>alert(1)</script>",
+    soldAt: SALE_FECHA, voided: true,
+  },
+];
+
+test("salesReportHTML criterio RF-26: venta 500, lista 550, costo 400 → total 500, costo 400, ganancia 100", () => {
+  const sales = [SALES_RF26[0]];
+  const html = salesReportHTML({ summary: summarizeSales(sales, SALES_CATALOGS), sales, catalogs: SALES_CATALOGS, truncated: false });
+  for (const label of ["Piezas vendidas", "Total vendido", "Costo", "Ganancia"]) {
+    assert.ok(html.includes(label), `falta la tarjeta «${label}»`);
+  }
+  assert.ok(html.includes(money(500)), "total vendido 500");
+  assert.ok(html.includes(money(400)), "costo 400");
+  assert.ok(html.includes(money(100)), "ganancia 100");
+  assert.ok(html.includes("Margen: 20%"), "margen 100/500");
+  assert.ok(html.includes(money(550)), "precio de lista 550 en la fila");
+  assert.ok(html.includes("Perfume X"), "producto en la fila");
+  assert.ok(html.includes("17/06/2026 09:05"), "fecha y hora local");
+});
+
+test("salesReportHTML: subtotales por catálogo, sin costo con nota y «—»", () => {
+  const html = salesReportHTML({ summary: summarizeSales(SALES_RF26, SALES_CATALOGS), sales: SALES_RF26, catalogs: SALES_CATALOGS, truncated: false });
+  assert.ok(html.includes("Por catálogo"), "tabla de subtotales");
+  assert.ok(html.includes(money(700)), "total 500 + 200, la anulada no suma");
+  assert.ok(html.includes("sin costo registrado"), "nota de ventas sin costo");
+  const row2 = salesRowHTML(SALES_RF26[1], SALES_CATALOGS);
+  assert.ok(row2.includes("—"), "ganancia/costo sin costo como —");
+  assert.ok(!row2.includes(money(200) + "</td>") || row2.split("—").length > 1, "celdas — presentes");
+});
+
+test("salesReportHTML: la anulada va tachada con etiqueta, no suma y sin botón Anular", () => {
+  const html = salesReportHTML({ summary: summarizeSales(SALES_RF26, SALES_CATALOGS), sales: SALES_RF26, catalogs: SALES_CATALOGS, truncated: false });
+  const row3 = salesRowHTML(SALES_RF26[2], SALES_CATALOGS);
+  assert.ok(row3.includes("voided"), "clase voided en la fila");
+  assert.ok(row3.includes("Anulada"), "etiqueta Anulada");
+  assert.ok(!row3.includes("data-void"), "sin botón Anular en la anulada");
+  assert.ok(html.includes('data-void="s1"'), "la vigente sí tiene Anular");
+  assert.ok(html.includes(">Anular<"), "texto Anular");
+});
+
+test("salesReportHTML y salesRowHTML escapan nombres y notas", () => {
+  const html = salesReportHTML({ summary: summarizeSales(SALES_RF26, SALES_CATALOGS), sales: SALES_RF26, catalogs: SALES_CATALOGS, truncated: false });
+  assert.ok(!html.includes("<script>"), "sin script inyectado");
+  assert.ok(!html.includes("<b>Perfume Y</b>"), "nombre escapado");
+  assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "nota escapada");
+});
+
+test("salesReportHTML: aviso de límite solo cuando truncated", () => {
+  const conAviso = salesReportHTML({ summary: summarizeSales(SALES_RF26, SALES_CATALOGS), sales: SALES_RF26, catalogs: SALES_CATALOGS, truncated: true });
+  assert.ok(conAviso.includes("Mostrando las primeras 500 ventas; acota el periodo"), "aviso de límite");
+  const sinAviso = salesReportHTML({ summary: summarizeSales(SALES_RF26, SALES_CATALOGS), sales: SALES_RF26, catalogs: SALES_CATALOGS, truncated: false });
+  assert.ok(!sinAviso.includes("Mostrando las primeras 500 ventas"), "sin aviso");
+});
+
+test("salesReportHTML: encabezado de impresión con periodo y fecha; vacío sin ventas", () => {
+  const html = salesReportHTML({
+    summary: summarizeSales([SALES_RF26[0]], SALES_CATALOGS),
+    sales: [SALES_RF26[0]],
+    catalogs: SALES_CATALOGS,
+    truncated: false,
+    periodLabel: "Hoy · 17/06/2026",
+    printedAt: new Date(2026, 5, 17, 18, 30, 0),
+  });
+  assert.ok(html.includes("Corte de caja"), "título de impresión");
+  assert.ok(html.includes("Hoy · 17/06/2026"), "periodo");
+  assert.ok(html.includes("Impreso:"), "fecha de impresión");
+
+  const vacio = salesReportHTML({ summary: summarizeSales([], SALES_CATALOGS), sales: [], catalogs: SALES_CATALOGS, truncated: false });
+  assert.ok(vacio.includes("No hay ventas en este periodo"), "mensaje de vacío");
+  assert.ok(vacio.includes(money(0)), "totales en cero");
+});
+
+test("salesRowHTML: columnas con data-label y botón Anular solo en vigentes", () => {
+  const row = salesRowHTML(SALES_RF26[0], SALES_CATALOGS);
+  for (const label of ["Fecha y hora", "Producto", "Catálogo", "Precio de lista", "Precio de venta", "Costo", "Ganancia", "Nota"]) {
+    assert.ok(row.includes(`data-label="${label}"`), `data-label ${label}`);
+  }
+  assert.ok(row.includes("Cliente frecuente"), "nota");
+  assert.ok(row.includes("Perfumes"), "catálogo resuelto");
 });

@@ -1,7 +1,8 @@
 import { auth, authM } from "./firebase.js";
 import * as store from "./store.js";
 import { parseRoute, ADMIN_TABS } from "./router.js";
-import { summaryHTML, socialsHTML, catalogSummaryHTML } from "./views.js";
+import { summaryHTML, socialsHTML, catalogSummaryHTML, salesReportHTML } from "./views.js";
+import { validateSalePrice, summarizeSales, rangeFor, salesToCsv } from "./sales.js";
 import { summarize, summarizeByCatalog, investmentShares } from "./stats.js";
 import { escapeHtml as h, formatPrice, availabilityLabel } from "./format.js";
 import { APP } from "./config.js";
@@ -13,7 +14,7 @@ import { normalizeWhatsapp, resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOG_ID, catalogOf, slugify, uniqueSlug, normalizeIcon, validateCatalog } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
 import { availabilityFor, normalizeStock, resolveStock } from "./stock.js";
-import { showAlert, confirmAction } from "./alerts.js";
+import { showAlert, confirmAction, promptFields } from "./alerts.js";
 import { describeProductErrors, firstInvalidFieldId } from "./alert-model.js";
 import { missingCatalog } from "./paging.js";
 import {
@@ -32,6 +33,9 @@ let currentCtx = null;
 let photos = [], editId = null, editingCatalogId = null, editSold = 0;
 let processingPhotos = false, photoJob = 0;
 let inventoryCatalog = "", inventoryQuery = "", inventoryLimit = 15;
+/* RF-26: filtros y datos del corte de caja de la pestaña Ventas. */
+let salesPeriod = "today", salesCatalog = "", salesFrom = "", salesTo = "";
+let salesItems = [], salesTruncated = false, lastSalesRange = null;
 let siteSocials = [];
 
 const SITE_COLORS = [
@@ -45,11 +49,12 @@ function siteStorage() {
 }
 const INVENTORY_PAGE = 15;
 
-const TAB_LABELS = { resumen: "Resumen", crear: "Crear", inventario: "Inventario", catalogos: "Catálogos", sitio: "Sitio" };
+const TAB_LABELS = { resumen: "Resumen", crear: "Crear", inventario: "Inventario", ventas: "Ventas", catalogos: "Catálogos", sitio: "Sitio" };
 const TAB_ICONS = {
   resumen: "fi-rr-dashboard", // verificar en flaticon.com/uicons
   crear: "fi-rr-plus", // verificar en flaticon.com/uicons
   inventario: "fi-rr-box", // verificar en flaticon.com/uicons
+  ventas: "fi-rr-receipt", // verificar en flaticon.com/uicons
   catalogos: "fi-rr-apps", // verificar en flaticon.com/uicons
   sitio: "fi-rr-settings", // verificar en flaticon.com/uicons
 };
@@ -573,16 +578,42 @@ function bindInventory(list, catalogs, priv) {
     const sellBtn = e.target.closest("[data-sell]");
     if (sellBtn) {
       const p = list.find((x) => x.id === sellBtn.dataset.sell);
-      if (!(await confirmAction({
-        type: "info",
-        title: "Registrar venta",
-        message: p ? `¿Registrar una venta de «${p.name}»?` : "¿Registrar una venta de este producto?",
-        opener: sellBtn,
-      }))) return;
+      // RF-26: capturar el precio real cobrado (por defecto el de lista) y la nota.
+      let values = null;
+      let check = null;
+      let priceText = p && Number.isFinite(p.price) ? String(p.price) : "";
+      while (true) {
+        values = await promptFields({
+          type: "info",
+          title: "Registrar venta",
+          message: p ? `«${p.name}» · Precio de lista: ${formatPrice(p.price, APP)}` : "Escribe el precio de venta.",
+          confirmText: "Registrar venta",
+          opener: sellBtn,
+          fields: [
+            { id: "salePrice", label: "Precio de venta", value: priceText, inputmode: "decimal", maxlength: 12, required: true },
+            { id: "note", label: "Nota (opcional)", value: "", maxlength: 140 },
+          ],
+        });
+        if (values === null) return;
+        check = validateSalePrice(values.salePrice);
+        if (check.valid) break;
+        await showAlert({
+          type: "warning",
+          title: "Revisa el precio",
+          message: check.error,
+          confirmText: "Volver a intentarlo",
+          opener: sellBtn,
+        });
+        priceText = values.salePrice ?? "";
+      }
       try {
-        const ok = await store.sellOne(sellBtn.dataset.sell);
-        currentCtx.toast(ok ? "Venta registrada" : "No se pudo registrar");
-        if (ok) await showAdmin(currentCtx);
+        const ok = await store.sellOne(sellBtn.dataset.sell, { salePrice: check.value, note: values.note ?? "" });
+        if (ok) {
+          currentCtx.toast(`Venta registrada por ${formatPrice(check.value, APP)}`);
+          await showAdmin(currentCtx);
+        } else {
+          currentCtx.toast("No se pudo registrar");
+        }
       } catch (err) { currentCtx.toast(describeError(err)); }
       return;
     }
@@ -601,6 +632,128 @@ function bindInventory(list, catalogs, priv) {
     }
   });
   renderInventory(list, catalogs, priv);
+}
+
+/* ---------- Ventas / corte de caja (RF-26) ---------- */
+const SALES_PERIODS = [
+  ["today", "Hoy"],
+  ["yesterday", "Ayer"],
+  ["last7", "Últimos 7 días"],
+  ["month", "Este mes"],
+  ["custom", "Fechas"],
+];
+const pad2 = (n) => String(n).padStart(2, "0");
+const fmtDay = (d) => (d ? `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}` : "");
+
+function salesPeriodLabel(range) {
+  const label = SALES_PERIODS.find(([id]) => id === salesPeriod)?.[1] ?? salesPeriod;
+  if (!range) return label;
+  const last = new Date(range.end.getFullYear(), range.end.getMonth(), range.end.getDate() - 1);
+  return range.start.getTime() === last.getTime() ? `${label} · ${fmtDay(range.start)}` : `${label} · ${fmtDay(range.start)} a ${fmtDay(last)}`;
+}
+
+function salesCsvName(range) {
+  const ref = range ? new Date(range.end.getFullYear(), range.end.getMonth(), range.end.getDate() - 1) : new Date();
+  return `corte-${ref.getFullYear()}-${pad2(ref.getMonth() + 1)}-${pad2(ref.getDate())}.csv`;
+}
+
+function filteredSales() {
+  return salesCatalog ? salesItems.filter((s) => catalogOf(s) === salesCatalog) : [...salesItems];
+}
+
+function renderSalesReport(catalogs) {
+  const box = document.getElementById("salesReport");
+  if (!box) return;
+  const sales = filteredSales();
+  box.innerHTML = salesReportHTML({
+    summary: summarizeSales(sales, catalogs),
+    sales,
+    catalogs,
+    truncated: salesTruncated,
+    periodLabel: salesPeriodLabel(lastSalesRange),
+    printedAt: new Date(),
+  });
+}
+
+async function loadSales(catalogs) {
+  const err = document.getElementById("salesErr");
+  const range = rangeFor(salesPeriod, new Date(), salesPeriod === "custom" ? { from: salesFrom, to: salesTo } : undefined);
+  lastSalesRange = range;
+  if (!range) {
+    salesItems = [];
+    salesTruncated = false;
+    if (err) err.textContent = "Revisa las fechas: el periodo no es válido.";
+    renderSalesReport(catalogs);
+    return;
+  }
+  try {
+    const { items, truncated } = await store.listSales({ start: range.start, end: range.end });
+    salesItems = items;
+    salesTruncated = truncated;
+    if (err) err.textContent = "";
+    renderSalesReport(catalogs);
+  } catch (e) {
+    if (err) err.textContent = describeError(e);
+  }
+}
+
+function bindSales(catalogs) {
+  const periodSel = document.getElementById("salesPeriod");
+  const catalogSel = document.getElementById("salesCatalog");
+  const customBox = document.getElementById("salesCustom");
+  const fromIn = document.getElementById("salesFrom");
+  const toIn = document.getElementById("salesTo");
+  periodSel?.addEventListener("change", async () => {
+    salesPeriod = periodSel.value;
+    if (customBox) customBox.hidden = salesPeriod !== "custom";
+    await loadSales(catalogs);
+  });
+  catalogSel?.addEventListener("change", () => {
+    salesCatalog = catalogSel.value;
+    renderSalesReport(catalogs);
+  });
+  [fromIn, toIn].forEach((inp) => inp?.addEventListener("change", async () => {
+    salesFrom = fromIn?.value ?? "";
+    salesTo = toIn?.value ?? "";
+    if (salesPeriod === "custom") await loadSales(catalogs);
+  }));
+  document.getElementById("salesCsv")?.addEventListener("click", () => {
+    const csv = `\uFEFF${salesToCsv(filteredSales(), catalogs)}`;
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = salesCsvName(lastSalesRange);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+  document.getElementById("salesPrint")?.addEventListener("click", () => window.print());
+  document.getElementById("salesReport")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-void]");
+    if (!btn) return;
+    const sale = salesItems.find((s) => String(s.id) === btn.dataset.void);
+    if (!(await confirmAction({
+      type: "danger",
+      title: "Anular venta",
+      message: sale
+        ? `¿Anular la venta de «${sale.productName}» por ${formatPrice(sale.salePrice, APP)}? La pieza vuelve al inventario.`
+        : "¿Anular esta venta? La pieza vuelve al inventario.",
+      confirmText: "Anular",
+      opener: btn,
+    }))) return;
+    try {
+      const ok = await store.voidSale(btn.dataset.void);
+      if (ok) {
+        currentCtx.toast("Venta anulada");
+        await showAdmin(currentCtx);
+      } else {
+        currentCtx.toast("No se pudo anular");
+      }
+    } catch (err) { currentCtx.toast(describeError(err)); }
+  });
+  loadSales(catalogs);
 }
 
 function bindAdmin(catalogs, list, priv) {
@@ -681,6 +834,7 @@ function bindAdmin(catalogs, list, priv) {
   bindTabs();
   bindRowMenuOutside();
   bindInventory(list, catalogs, priv);
+  bindSales(catalogs);
   bindSiteSettings();
 }
 
@@ -926,6 +1080,23 @@ export async function showAdmin(ctx) {
       <p class="inventory-more"><button type="button" class="btn ghost" id="invMore" hidden>Mostrar más</button></p>
     </div>`;
 
+  const salesPeriodOptions = SALES_PERIODS.map(([id, label]) => `<option value="${h(id)}"${salesPeriod === id ? " selected" : ""}>${h(label)}</option>`).join("");
+  const salesCatalogOptions = `<option value="">Todos</option>${catalogs.map((c) => `<option value="${h(c.id)}"${salesCatalog === c.id ? " selected" : ""}>${h(c.name)}</option>`).join("")}`;
+  const salesPanel = `<div class="panel sales-panel">
+      <h3>Ventas</h3>
+      <div class="sales-filters">
+        <div class="filter-field"><label for="salesPeriod">Periodo</label><select id="salesPeriod">${salesPeriodOptions}</select></div>
+        <div class="filter-field"><label for="salesCatalog">Catálogo</label><select id="salesCatalog">${salesCatalogOptions}</select></div>
+        <div class="filter-field sales-custom" id="salesCustom"${salesPeriod === "custom" ? "" : " hidden"}>
+          <label for="salesFrom">Desde</label><input type="date" id="salesFrom" value="${h(salesFrom)}">
+          <label for="salesTo">Hasta</label><input type="date" id="salesTo" value="${h(salesTo)}">
+        </div>
+      </div>
+      <p class="sales-actions"><button type="button" class="btn ghost" id="salesCsv">Descargar CSV</button><button type="button" class="btn ghost" id="salesPrint">Imprimir corte</button></p>
+      <p class="err" id="salesErr" role="alert"></p>
+      <div id="salesReport"><p class="msg">Cargando ventas…</p></div>
+    </div>`;
+
   const route = parseRoute(location.hash);
   const activeTab = route.name === "admin" ? route.tab : "resumen";
   // RF-23: resumen por catálogo con la lista que ya usa el panel
@@ -937,6 +1108,7 @@ export async function showAdmin(ctx) {
     ${panel("resumen", activeTab, summaryHTML(summarize(list, priv)) + catalogSummaryHTML(byCatalog, investmentShares(byCatalog.rows)))}
     ${panel("crear", activeTab, createForm)}
     ${panel("inventario", activeTab, inventoryPanel)}
+    ${panel("ventas", activeTab, salesPanel)}
     ${panel("catalogos", activeTab, catalogCard + orphanCard)}
     ${panel("sitio", activeTab, contactCard + siteCard)}`;
   bindAdmin(catalogs, list, priv);

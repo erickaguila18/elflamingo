@@ -342,3 +342,132 @@ export function catalogSummaryHTML(result, shares) {
     </div>
   </section>`;
 }
+
+/* ---------- Pestaña Ventas / corte de caja (RF-26) ---------- */
+
+const pad2 = (n) => String(n).padStart(2, "0");
+
+function saleDateValue(v) {
+  if (v == null) return null;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
+  if (typeof v.toDate === "function") {
+    const d = v.toDate();
+    return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+  }
+  if (Number.isFinite(v.seconds)) return new Date(v.seconds * 1000);
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+const fmtDateTime = (v) => {
+  const d = saleDateValue(v);
+  return d ? `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : "—";
+};
+
+const saleMoney = (v) => (Number.isFinite(v) ? money(v) : "—");
+
+function catalogNameFor(catalogs, id) {
+  if (typeof catalogs === "string") return catalogs;
+  if (Array.isArray(catalogs)) return catalogs.find((c) => c?.id === id)?.name ?? id;
+  if (catalogs && typeof catalogs === "object") return catalogs.name ?? id;
+  return id;
+}
+
+/* Una fila de la tabla de ventas: fecha y hora locales, producto, catálogo,
+ * precios de lista y de venta, costo, ganancia y nota. Sin costo, costo y
+ * ganancia van como «—». La anulada lleva la clase `voided`, la etiqueta
+ * «Anulada» y ningún botón; la vigente lleva el botón Anular (data-void).
+ * Cada celda lleva data-label para las tarjetas móviles. */
+export function salesRowHTML(sale, catalogs = []) {
+  const s = sale ?? {};
+  const voided = s.voided === true;
+  const cid = catalogOf(s);
+  const cell = (label, html) => `<td data-label="${h(label)}">${html}</td>`;
+  const product = `${h(String(s.productName ?? ""))}${voided ? ` <span class="sales-voided-tag">${h("Anulada")}</span>` : ""}`;
+  const action = !voided && s.id != null && s.id !== ""
+    ? `<button type="button" class="btn ghost sales-void" data-void="${h(String(s.id))}">Anular</button>`
+    : "";
+  return `<tr class="sales-row${voided ? " voided" : ""}">
+    ${cell("Fecha y hora", h(fmtDateTime(s.soldAt)))}
+    ${cell("Producto", product)}
+    ${cell("Catálogo", h(String(catalogNameFor(catalogs, cid))))}
+    ${cell("Precio de lista", h(saleMoney(s.listPrice)))}
+    ${cell("Precio de venta", h(saleMoney(s.salePrice)))}
+    ${cell("Costo", h(saleMoney(s.unitCost)))}
+    ${cell("Ganancia", h(saleMoney(s.profit)))}
+    ${cell("Nota", s.note ? h(String(s.note)) : "—")}
+    ${cell("Acción", action)}
+  </tr>`;
+}
+
+/* Corte de caja (RF-26): tarjetas de totales, subtotales por catálogo y la
+ * lista de ventas. `truncated` avisa cuando se alcanzó el límite de 500.
+ * El encabezado «Corte de caja» (periodo y fecha de impresión) solo se ve
+ * al imprimir (clase print-only). */
+export function salesReportHTML({ summary, sales, catalogs = [], truncated = false, periodLabel = "", printedAt = null } = {}) {
+  const num = (n) => (typeof n === "number" && Number.isFinite(n) ? n : 0);
+  const list = Array.isArray(sales) ? sales : [];
+  const profit = num(summary?.profit);
+  const marginPct = summary?.marginPct ?? null;
+  const hasMargin = marginPct !== null && Number.isFinite(marginPct);
+  const profitClass = profit > 0 ? " ok" : profit < 0 ? " bad" : "";
+  const card = (title, value, sub = "", cls = "") => `
+    <article class="summary-card">
+      <h3 class="summary-title">${title}</h3>
+      <p class="summary-value${cls}">${value}</p>${sub}
+    </article>`;
+  const cards = [
+    card("Piezas vendidas", h(String(num(summary?.count)))),
+    card("Total vendido", h(money(num(summary?.revenue)))),
+    card("Costo", h(money(num(summary?.cost)))),
+    card("Ganancia", h(money(profit)), hasMargin ? `<p class="summary-sub">Margen: ${h(String(marginPct))}%</p>` : "", profitClass),
+  ].join("");
+
+  const withoutCost = num(summary?.withoutCost);
+  const withoutNote = withoutCost > 0
+    ? `<p class="summary-warn sales-warn">${h(String(withoutCost))} venta(s) sin costo registrado, no incluida(s) en costo ni ganancia</p>`
+    : "";
+  const truncatedNote = truncated ? `<p class="sales-truncated" role="alert">Mostrando las primeras 500 ventas; acota el periodo</p>` : "";
+
+  const byCatalog = Array.isArray(summary?.byCatalog) ? summary.byCatalog : [];
+  const subtotals = byCatalog.length
+    ? `<section class="sales-by-catalog" aria-label="Subtotales por catálogo">
+        <h3>Por catálogo</h3>
+        <div class="sales-table-wrap"><table class="sales-subtotals">
+          <thead><tr><th>Catálogo</th><th>Piezas</th><th>Total vendido</th><th>Costo</th><th>Ganancia</th></tr></thead>
+          <tbody>${byCatalog.map((c) => `<tr>
+            <td data-label="Catálogo">${h(String(c.name ?? c.id ?? ""))}</td>
+            <td data-label="Piezas">${h(String(num(c.count)))}</td>
+            <td data-label="Total vendido">${h(saleMoney(c.revenue))}</td>
+            <td data-label="Costo">${h(saleMoney(c.cost))}</td>
+            <td data-label="Ganancia">${h(saleMoney(c.profit))}</td>
+          </tr>`).join("")}</tbody>
+        </table></div>
+      </section>`
+    : "";
+
+  const table = list.length
+    ? `<div class="sales-table-wrap"><table class="sales-table">
+        <thead><tr><th>Fecha y hora</th><th>Producto</th><th>Catálogo</th><th>Precio de lista</th><th>Precio de venta</th><th>Costo</th><th>Ganancia</th><th>Nota</th><th>Acción</th></tr></thead>
+        <tbody>${list.map((s) => salesRowHTML(s, catalogs)).join("")}</tbody>
+      </table></div>`
+    : `<p class="msg">No hay ventas en este periodo.</p>`;
+
+  const printHeader = `<div class="sales-print-header print-only">
+      <h2>Corte de caja</h2>
+      ${periodLabel ? `<p>${h(String(periodLabel))}</p>` : ""}
+      ${printedAt ? `<p>Impreso: ${h(fmtDateTime(printedAt))}</p>` : ""}
+    </div>`;
+
+  return `<section class="sales-report" aria-label="Corte de caja">
+    ${printHeader}
+    <section class="summary sales-summary" aria-label="Totales del corte">${cards}</section>
+    ${withoutNote}
+    ${truncatedNote}
+    ${subtotals}
+    <section class="sales-list" aria-label="Ventas del periodo">
+      <h3>Ventas</h3>
+      ${table}
+    </section>
+  </section>`;
+}

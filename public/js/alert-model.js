@@ -34,6 +34,35 @@ function cleanText(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+const INPUT_MODES = new Set(["none", "text", "decimal", "numeric", "tel", "search", "email", "url"]);
+
+/* RF-26: campos de formulario de una alerta. Cada campo válido queda como
+ * { id, label, value, inputmode, maxlength, required } con value como texto,
+ * inputmode dentro de la lista permitida ("" si no) y maxlength entero > 0
+ * (null si no). Se ignoran entradas inválidas y los ids repetidos (gana el
+ * primero); sin label se usa el propio id. No muta la entrada. */
+export function normalizeFields(fields) {
+  if (!Array.isArray(fields)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const f of fields) {
+    if (!f || typeof f !== "object") continue;
+    const id = cleanText(f.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const maxlength = Number.isFinite(f.maxlength) && f.maxlength > 0 ? Math.floor(f.maxlength) : null;
+    out.push({
+      id,
+      label: cleanText(f.label) || id,
+      value: typeof f.value === "string" ? f.value : typeof f.value === "number" && Number.isFinite(f.value) ? String(f.value) : "",
+      inputmode: typeof f.inputmode === "string" && INPUT_MODES.has(f.inputmode.trim()) ? f.inputmode.trim() : "",
+      maxlength,
+      required: Boolean(f.required),
+    });
+  }
+  return out;
+}
+
 export function normalizeAlert(opts) {
   const o = opts && typeof opts === "object" ? opts : {};
   const type = ALERT_TYPES.includes(o.type) ? o.type : "info";
@@ -48,6 +77,7 @@ export function normalizeAlert(opts) {
     confirmText: cleanText(o.confirmText) || "Aceptar",
     cancelText: cleanText(o.cancelText) || null,
     icon: TYPE_ICONS[type],
+    fields: normalizeFields(o.fields),
   };
 }
 

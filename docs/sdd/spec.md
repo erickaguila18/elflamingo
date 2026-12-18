@@ -146,6 +146,18 @@
     - Anular una venta (`voidSale`) marca el registro con `voided: true` y `voidedAt`, devuelve 1 a `stock` y resta 1 a `sold` del producto y recalcula la disponibilidad, todo en una transacción; un registro ya anulado no se puede anular otra vez: `voidSale` devuelve `false` sin escribir. La reversión desde el inventario deja de existir como «Revertir venta» (`undoOne` se retira): revertir es anular una venta concreta desde el corte de caja.
     - El público no puede leer ni escribir `sales` (regla `isAdmin()`): el precio real, el costo y la ganancia de cada venta son datos privados del dueño.
   - La lógica pura vive en `sales.js` (sin DOM ni Firebase): `validateSalePrice` (precio real válido si parsea con `parsePrice`, es mayor que 0 y no mayor que 10000000), `buildSale` (datos de la venta sin `soldAt`), `summarizeSales` (totales del corte ignorando las anuladas, con desglose por catálogo), `rangeFor` (presets `today`, `yesterday`, `last7`, `month` y `custom`, con límites de día locales y `end` exclusivo) y `salesToCsv` (exportación CSV en español con escape de fórmulas). En `store.js`: `sellOne(id, { salePrice, note })`, `voidSale(saleId)` y `listSales({ start, end, limit })`.
+- **RF-26 Pestaña Ventas (corte de caja)**: el panel admin tiene una sexta pestaña «Ventas» (`#/admin/ventas`; `ADMIN_TABS` incluye `ventas`) que muestra el corte del periodo elegido usando los registros de RF-25.
+  - Filtros: periodo (Hoy por defecto, Ayer, Últimos 7 días, Este mes, Fechas con `from`/`to`) resuelto con `rangeFor` y consultado con `listSales` (cambiar de periodo vuelve a consultar solo ese rango), y catálogo («Todos» o uno, filtrado en el navegador sobre lo ya consultado).
+  - Tarjetas de totales del corte (`summarizeSales`): Piezas vendidas, Total vendido, Costo y Ganancia con su margen % cuando lo hay. Debajo, una tabla de subtotales por catálogo (piezas, total, costo, ganancia).
+  - Lista de ventas con fecha y hora locales, producto, catálogo, precio de lista, precio de venta, costo, ganancia y nota. Las ventas anuladas se muestran tachadas, sin sumar en los totales, con la etiqueta «Anulada» y sin botón de anulación. Las ventas sin costo se indican con una nota («N venta(s) sin costo registrado…») y su costo y ganancia se muestran como «—».
+  - Cada venta vigente tiene botón «Anular»: pide confirmación (`confirmAction` tipo peligro) y llama a `voidSale`; al anular, la venta sale de los totales y la pieza vuelve al inventario (recarga el panel).
+  - Botón «Descargar CSV»: genera el corte con `salesToCsv` (con BOM UTF-8 al inicio para que Excel respete los acentos) y lo descarga como `corte-AAAA-MM-DD.csv` (fecha del fin del periodo consultado). Botón «Imprimir corte»: `window.print()`; en papel solo se ve el título «Corte de caja», el periodo, la fecha de impresión, los totales y la lista en blanco y negro (sin encabezado, pie, pestañas, filtros ni botones).
+  - Si la consulta alcanza el límite de 500 (`truncated`), se avisa: «Mostrando las primeras 500 ventas; acota el periodo».
+  - Al pulsar «Registrar venta» en el inventario se abre una alerta con campos: Precio de venta (`inputmode="decimal"`, valor inicial el precio de lista del producto) y Nota opcional (máx. 140). El precio se valida con `validateSalePrice`; si es inválido se muestra el error y se vuelve a pedir sin registrar la venta. Si es válido, se llama a `sellOne(id, { salePrice, note })` y se muestra el toast «Venta registrada por <importe>». Para ello las alertas soportan campos de formulario: `normalizeAlert` conserva `fields` (`{ id, label, value, inputmode, maxlength, required }`), `alerts.js` pinta los campos (texto siempre con `textContent`, valores con `.value`; el primer campo recibe el foco y Enter confirma) y `promptFields(opts)` devuelve un objeto con los valores o `null` si se cancela.
+  - Criterios:
+    - Con una venta de 500 sobre un producto de lista 550 y costo 400, el corte muestra total 500, costo 400 y ganancia 100 (y la fila muestra lista 550 y venta 500).
+    - Al anular esa venta, desaparece de los totales del corte, la fila queda tachada con «Anulada» y la pieza vuelve al inventario (`stock` +1, `sold` −1).
+    - Al cambiar el periodo, la pestaña consulta únicamente el rango nuevo (sin reutilizar ventas del periodo anterior) y, si el rango supera las 500 ventas, muestra el aviso del límite.
 
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).
@@ -236,6 +248,9 @@
 - Dado un producto con `stock` 0, cuando se intenta registrar una venta, entonces no se crea ningún documento en `sales` ni se mueven los contadores (RF-25).
 - Dada una venta ya anulada, cuando se vuelve a anular, entonces la operación devuelve false sin escribir; al anular una venta vigente, el producto recupera 1 de `stock`, pierde 1 de `sold` y su disponibilidad se recalcula (RF-25).
 - Dado un visitante o un usuario autenticado que no es admin, entonces no puede leer, listar ni escribir la colección `sales` (RF-25).
+- Dada una venta de 500 sobre un producto de lista 550 y costo 400, entonces la pestaña Ventas muestra Total vendido 500, Costo 400 y Ganancia 100, con la fila mostrando lista 550 y venta 500 (RF-26).
+- Dada esa venta vigente, cuando el admin la anula desde la pestaña Ventas, entonces la fila queda tachada con «Anulada», los totales ya no la incluyen y el producto recupera la pieza en el inventario (RF-26).
+- Dado el periodo «Hoy» con ventas, cuando el admin cambia a «Ayer», entonces la pestaña vuelve a consultar solo el rango de ayer y muestra únicamente esas ventas (RF-26).
 
 ## Fuera de alcance (v1)
 Carrito, pagos, múltiples admins.

@@ -117,5 +117,13 @@
 - [x] T117 Regla Firestore `sales/{id}` solo admin en `firestore.rules` y casos en `tests/rules/firestore.rules.test.js` (visitante y no admin sin acceso; admin sí) (RF-25)
 - [x] T118 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-25)
 
+- [x] T119 RF-26 «Pestaña Ventas (corte de caja)» en spec y plan (filtros de periodo y catálogo, tarjetas, subtotales, lista, anular, CSV, imprimir, aviso de límite, captura del precio real al vender y criterios) (RF-26)
+- [x] T120 `router.js`: `ventas` en `ADMIN_TABS` (`#/admin/ventas`) y prueba en `tests/router.test.js` (RF-26)
+- [x] T121 `alert-model.js` + `alerts.js`: `fields` normalizados y pintados con `textContent`/`.value`, foco al primer campo, Enter confirma, `promptFields`; pruebas puras en `tests/alert-model.test.js` (RF-24, RF-26)
+- [x] T122 `views.js`: `salesReportHTML` y `salesRowHTML` con pruebas en `tests/views.test.js` (ejemplo 500/550/400, anulada, sin costo, escape, aviso de límite) (RF-26)
+- [x] T123 `admin.js`: «Registrar venta» con `promptFields` + `validateSalePrice` + toast con importe, y pestaña Ventas completa (periodo/catálogo, `rangeFor`/`listSales`/`summarizeSales`, anular, CSV con BOM, imprimir) (RF-25, RF-26)
+- [x] T124 `styles.css`: tarjetas 2/4 columnas, tabla de ventas responsive, anuladas tachadas, Anular 44px, 6 pestañas a 360px, campos de alerta y `@media print` del corte (RF-26)
+- [x] T125 Ejecutar `npm test` completo, incluido `tests/ids.test.js`, y revisar archivos cambiados sin hacer commit (RF-26)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

@@ -342,6 +342,32 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--blue);outline-of
 .summary-sub{margin:.35rem 0 0;font-size:.82rem;color:var(--mute)}
 .summary-warn,.summary-note{grid-column:1/-1;margin:0;font-size:.8rem;color:var(--mute)}
 
+/* ---------- Ventas / corte de caja (RF-26) ---------- */
+.sales-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:761px){.sales-summary{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.sales-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.75rem;margin:0 0 .4rem}
+.sales-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin:.6rem 0}
+.sales-truncated{color:var(--bad);font-weight:700;margin:.4rem 0 1rem}
+.sales-by-catalog{margin:0 0 1.25rem}
+.sales-by-catalog h3,.sales-list h3{margin:0 0 .6rem;font-size:1rem;font-weight:800;color:var(--ink)}
+.sales-table-wrap{overflow-x:auto;max-width:100%}
+.sales-table,.sales-subtotals{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.sales-table th,.sales-table td,.sales-subtotals th,.sales-subtotals td{
+  padding:.55rem .7rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;
+}
+.sales-table th,.sales-subtotals th{color:var(--mute);font-size:.82rem;white-space:nowrap}
+.sales-void{min-height:44px;min-width:44px}
+.sales-row.voided{opacity:.55}
+.sales-row.voided td{text-decoration:line-through}
+.sales-voided-tag{
+  display:inline-block;padding:.1rem .45rem;border-radius:999px;font-size:.72rem;font-weight:700;
+  background:var(--bad);color:#fff;text-decoration:none;white-space:nowrap;
+}
+.print-only{display:none}
+.alert-fields .alert-field{margin-top:.7rem}
+.alert-fields label{display:block;font-weight:600}
+.alert-fields input{width:100%;margin-top:.3rem}
+
 /* ---------- Resumen por catálogo (RF-23) ---------- */
 .catalog-summary{margin:0 0 1.5rem;font-variant-numeric:tabular-nums}
 .catalog-summary-title{margin:0 0 .8rem;font-size:1.05rem;font-weight:800;color:var(--ink)}
@@ -706,6 +732,29 @@ fieldset.theme-group legend{font-weight:600;padding:0 .4rem}
   }
   .alert-footer{flex-direction:column;padding-bottom:calc(1.25rem + env(safe-area-inset-bottom))}
   .alert-footer .btn{width:100%;min-height:44px}
+
+  /* RF-26: 6 pestañas a 360px (etiquetas cortas) y corte en tarjetas. */
+  .admin-tab{font-size:.62rem}
+  .admin-tab span{overflow-wrap:anywhere}
+  .sales-filters .filter-field{min-width:100%}
+  .sales-table thead,.sales-subtotals thead{
+    position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;
+  }
+  .sales-table,.sales-table tbody,.sales-table tr,.sales-table td,
+  .sales-subtotals,.sales-subtotals tbody,.sales-subtotals tr,.sales-subtotals td{display:block;width:100%}
+  .sales-table tr,.sales-subtotals tr{
+    background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:.7rem .8rem;margin:0 0 .75rem;
+  }
+  .sales-table td,.sales-subtotals td{
+    display:flex;justify-content:space-between;align-items:baseline;gap:1rem;
+    border:0;padding:.3rem 0;text-align:right;overflow-wrap:anywhere;
+  }
+  .sales-table td::before,.sales-subtotals td::before{
+    content:attr(data-label);font-weight:700;color:var(--mute);text-align:left;flex:none;
+  }
+  .sales-void{width:100%}
+  .alert-fields input{font-size:16px;min-height:44px}
   body{overflow-x:hidden}
 }
 
@@ -713,4 +762,22 @@ fieldset.theme-group legend{font-weight:600;padding:0 .4rem}
 @media(prefers-reduced-motion:reduce){
   *,*:hover{transition:none!important;transform:none!important;scroll-behavior:auto!important}
   #alertDialog{animation:none!important}
+}
+
+/* RF-26: impresión del corte de caja (solo título, periodo, fecha de
+   impresión, totales y lista, en blanco y negro). */
+@media print{
+  .top,.site-footer,.admin-tabs,.admin-head,.sales-filters,.sales-actions,
+  #salesErr,#toast,#settings,#drawer,#alertDialog,.sales-panel .btn{display:none!important}
+  .print-only{display:block!important}
+  .sales-print-header{color:#000!important;margin:0 0 1rem}
+  .sales-print-header h2{margin:0 0 .3rem;font-size:1.3rem}
+  .sales-print-header p{margin:.15rem 0}
+  body{background:#fff!important;color:#000!important}
+  .sales-report,.sales-report *{
+    color:#000!important;background:#fff!important;box-shadow:none!important;border-color:#000!important;
+  }
+  .sales-table-wrap{overflow:visible}
+  .sales-row.voided{opacity:1}
+  .sales-voided-tag{background:#fff!important;color:#000!important;border:1px solid #000}
 }

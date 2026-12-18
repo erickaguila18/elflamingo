@@ -15,6 +15,7 @@ test("RF-24: normalizeAlert sin opciones usa los valores por defecto de info", (
     confirmText: "Aceptar",
     cancelText: null,
     icon: "fi-rr-info",
+    fields: [],
   };
   assert.deepEqual(normalizeAlert(), expected);
   assert.deepEqual(normalizeAlert(null), expected);
@@ -65,6 +66,7 @@ test("RF-24: normalizeAlert conserva título, mensaje y textos de botones dados"
     confirmText: "Confirmar",
     cancelText: "Cancelar",
     icon: "fi-rr-cross-circle",
+    fields: [],
   });
 });
 
@@ -108,7 +110,7 @@ test("RF-24: normalizeAlert items no lista queda vacío y no muta la entrada", (
 test("RF-24: normalizeAlert siempre devuelve exactamente las claves pedidas", () => {
   assert.deepEqual(
     Object.keys(normalizeAlert({ type: "warning", icon: "fi-rr-x", extra: 1 })),
-    ["type", "title", "message", "items", "confirmText", "cancelText", "icon"],
+    ["type", "title", "message", "items", "confirmText", "cancelText", "icon", "fields"],
   );
   // El icono sale del tipo, no de una opción suelta.
   assert.equal(normalizeAlert({ type: "warning", icon: "fi-rr-x" }).icon, "fi-rr-triangle-warning");
@@ -181,4 +183,52 @@ test("RF-24: firstInvalidFieldId sin errores devuelve null", () => {
 
 test("RF-24: firstInvalidFieldId con campo desconocido devuelve ese campo", () => {
   assert.equal(firstInvalidFieldId({ otro: "x" }), "otro");
+});
+
+/* ---------- RF-26: campos de formulario en la alerta ---------- */
+
+test("RF-26: normalizeAlert conserva fields normalizados (value como texto)", () => {
+  const a = normalizeAlert({
+    fields: [
+      { id: "salePrice", label: "  Precio de venta  ", value: 550, inputmode: "decimal", maxlength: 12, required: true },
+      { id: "note", label: "Nota", maxlength: 140 },
+    ],
+  });
+  assert.deepEqual(a.fields, [
+    { id: "salePrice", label: "Precio de venta", value: "550", inputmode: "decimal", maxlength: 12, required: true },
+    { id: "note", label: "Nota", value: "", inputmode: "", maxlength: 140, required: false },
+  ]);
+});
+
+test("RF-26: normalizeAlert ignora fields inválidos y duplicados; maxlength/inputmode seguros", () => {
+  const a = normalizeAlert({
+    fields: [
+      null,
+      "texto",
+      { label: "sin id" },
+      { id: "", label: "vacío" },
+      { id: 42, label: "numérico" },
+      { id: "ok", label: "", value: {}, inputmode: "banana", maxlength: "abc", required: 1 },
+      { id: "ok", label: "duplicado", value: "999" },
+      { id: "otro", label: "Otro", value: "x", inputmode: 3, maxlength: 0 },
+      { id: "mas", label: "Más", maxlength: Infinity },
+      { id: "punto", label: "Punto", maxlength: 7.9 },
+    ],
+  });
+  assert.deepEqual(a.fields, [
+    { id: "ok", label: "ok", value: "", inputmode: "", maxlength: null, required: true },
+    { id: "otro", label: "Otro", value: "x", inputmode: "", maxlength: null, required: false },
+    { id: "mas", label: "Más", value: "", inputmode: "", maxlength: null, required: false },
+    { id: "punto", label: "Punto", value: "", inputmode: "", maxlength: 7, required: false },
+  ]);
+});
+
+test("RF-26: normalizeAlert sin fields válidos devuelve [] y no muta la entrada", () => {
+  assert.deepEqual(normalizeAlert({ fields: "uno" }).fields, []);
+  assert.deepEqual(normalizeAlert({ fields: null }).fields, []);
+  const input = [{ id: "a", label: "A", value: "1" }];
+  const a = normalizeAlert({ fields: input });
+  a.fields[0].value = "cambiado";
+  a.fields.push({ id: "b", label: "B", value: "", inputmode: "", maxlength: null, required: false });
+  assert.deepEqual(input, [{ id: "a", label: "A", value: "1" }]);
 });
