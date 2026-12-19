@@ -93,3 +93,56 @@ test("RF-30: styles.css da al botón Apartar un estilo secundario de al menos 44
   const barBtn = bar.slice(bar.indexOf(".detail-actions .btn"), bar.indexOf(".detail-actions .btn") + 200);
   assert.match(barBtn, /flex:\s*1/, "los dos botones ocupan partes iguales");
 });
+
+/* RF-32: contar vistas en el detalle y mostrar «Más vistos» en el inicio. */
+test("RF-32: app.js importa lo necesario de popularity.js y views.js", () => {
+  for (const fn of ["shouldCountView", "markViewed", "pickTop", "VIEW_DELAY_MS"]) {
+    assert.match(APP, new RegExp(`import\\s*\\{[^}]*\\b${fn}\\b[^}]*\\}\\s*from\\s*"\\.\\/popularity\\.js"`), `${fn} desde popularity.js`);
+  }
+  assert.match(APP, /import\s*\{[^}]*\btopViewedHTML\b[^}]*\}\s*from\s*"\.\/views\.js"/, "topViewedHTML desde views.js");
+  assert.match(APP, /import\s*\{[^}]*\bactiveFilterCount\b[^}]*\}\s*from\s*"\.\/filters\.js"/, "activeFilterCount desde filters.js");
+});
+
+test("RF-32: showDetail programa el conteo a los VIEW_DELAY_MS, una vez por sesión y nunca con admin", () => {
+  const detail = APP.slice(APP.indexOf("async function showDetail"), APP.indexOf("/* ---------- Arranque"));
+  assert.ok(detail.includes("setTimeout("), "programa un temporizador");
+  assert.ok(detail.includes("VIEW_DELAY_MS"), "con el retardo de popularity.js (2 segundos)");
+  assert.ok(detail.includes("sessionStorage"), "con sessionStorage");
+  assert.ok(detail.includes("shouldCountView("), "consulta shouldCountView");
+  assert.ok(detail.includes("Boolean(user)"), "pasa si hay admin con sesión");
+  const iRegister = detail.indexOf("store.registerView(");
+  const iMark = detail.indexOf("markViewed(");
+  assert.ok(iRegister > 0, "llama a registerView");
+  assert.ok(iMark > iRegister, "marca la vista después de registrarla");
+  assert.ok(detail.includes("console.warn"), "los errores se ignoran con console.warn");
+});
+
+test("RF-32: el temporizador de la vista se cancela al salir del detalle", () => {
+  assert.ok(APP.includes("clearTimeout("), "hay clearTimeout");
+  const renderStart = APP.indexOf("async function render()");
+  const clearAt = APP.indexOf("clearTimeout(", renderStart);
+  assert.ok(clearAt > renderStart && clearAt < renderStart + 500, "render() cancela el temporizador pendiente al navegar");
+});
+
+test("RF-32: la portada carga «Más vistos» en segundo plano solo sin búsqueda ni filtros y con showTopViewed", () => {
+  assert.ok(APP.includes("store.listTopStats(6)"), "listTopStats(6)");
+  assert.ok(APP.includes("store.getProductLite("), "productos con getProductLite");
+  assert.ok(APP.includes("Promise.all("), "en paralelo");
+  assert.ok(APP.includes("pickTop("), "calcula pickTop");
+  assert.ok(APP.includes("topViewedHTML("), "pinta topViewedHTML");
+  assert.ok(APP.includes("showTopViewed"), "solo si showTopViewed es true");
+  assert.ok(APP.includes("activeFilterCount("), "sin filtros activos");
+  assert.ok(APP.includes("showViewCounts"), "las cifras según showViewCounts");
+  const load = APP.slice(APP.indexOf("function loadTopViewed"), APP.indexOf("async function fetchFirstPage"));
+  assert.ok(load.includes("catch"), "si falla no muestra nada ni bloquea");
+  assert.ok(APP.includes("topViewedCache"), "cachea el resultado durante la sesión");
+});
+
+test("RF-32: styles.css pinta «Más vistos» en 3 columnas y con scroll-snap en móvil", () => {
+  const rule = CSS.slice(CSS.indexOf(".top-viewed-grid"), CSS.indexOf(".top-viewed-grid") + 260);
+  assert.match(rule, /repeat\(3/, "3 tarjetas en fila en escritorio");
+  assert.match(CSS, /\.top-rank\{[^}]*var\(--blue\)/, "insignia de puesto con variables del tema");
+  assert.match(CSS, /\.top-viewed-views\{[^}]*var\(--mute\)/, "etiqueta de vistas con variables del tema");
+  assert.match(mobileCss, /\.top-viewed-grid\{[^}]*overflow-x:auto/, "desplazamiento horizontal en móvil");
+  assert.match(mobileCss, /\.top-viewed-grid\{[^}]*scroll-snap-type/, "scroll-snap en móvil");
+});

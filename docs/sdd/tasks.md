@@ -169,5 +169,11 @@
 - [x] T161 `firestore.rules`: bloque `match /product_stats/{id}` (lectura pública; crear solo `views` 1 con producto existente; actualizar solo +1; borrar solo admin) y casos en `tests/rules/firestore.rules.test.js` para cada criterio (RF-32)
 - [x] T162 Ejecutar `npm test` completo y revisar archivos cambiados sin hacer commit (RF-32)
 
+- [x] T163 RF-32 (interfaz) en spec y plan: `topViewedHTML` en `views.js` (misma tarjeta de producto, insignia de puesto 1/2/3, «N vistas» solo con `showCounts`, vacío `""`, escape, bajo pedido «Precio por cotizar»), conteo en `showDetail` a los 2 s con cancelación al salir y error silencioso, portada `#/` en segundo plano con caché de sesión solo sin búsqueda/filtros y con `showTopViewed`, interruptores en Sitio y tarjeta «Más vistos» en Resumen del admin, y estilos con scroll-snap en móvil (RF-32)
+- [x] T164 `views.js`: `topViewedHTML(items, { showCounts })` con pruebas en `tests/views.test.js` (puestos, con y sin cifras, singular, vacío, escape de nombres y bajo pedido sin precio) (RF-32)
+- [x] T165 `app.js`: temporizador en `showDetail` (`VIEW_DELAY_MS`, `shouldCountView` con `sessionStorage` y sesión admin, `registerView` + `markViewed`, cancelación al salir, `console.warn` sin interrumpir) y sección «Más vistos» en `#/` en segundo plano (`listTopStats(6)` + `getProductLite` en paralelo + `pickTop` + `topViewedHTML`, caché de sesión, sin bloquear); pruebas de origen en `tests/app.test.js` (RF-32)
+- [x] T166 `admin.js`: interruptores `#siteShowTopViewed` y `#siteShowViewCounts` en la tarjeta de Sitio guardados con los ajustes del sitio, y tarjeta «Más vistos» en Resumen con los `TOP_ADMIN_COUNT` primeros y cifras reales desde la lista del panel cruzada con `listTopStats`; pruebas en `tests/admin.test.js` (ids vía `tests/ids.test.js`) (RF-32)
+- [x] T167 `styles.css`: sección «Más vistos» con 3 tarjetas en fila, desplazamiento horizontal con scroll-snap en móvil, insignia de puesto y variables del tema; pruebas en `tests/app.test.js`/`tests/admin.test.js`; ejecutar `npm test` completo sin commit (RF-32)
+
 > Nota: el encargo pedía T52–T54, pero esos números ya están ocupados por las tareas de iconos (T52–T54); las tareas nuevas usan los siguientes números libres.
 

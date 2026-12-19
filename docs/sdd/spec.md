@@ -244,6 +244,14 @@
     - Un producto vendido no se muestra aunque tenga muchas vistas.
     - El público no puede escribir `views` 5 en un documento nuevo, ni sumar 2, ni restar.
     - La falta de permisos no rompe la app: si el registro de la vista falla, la página sigue funcionando.
+  - Interfaz pública e inicio:
+    - `views.js` expone `topViewedHTML(items, { showCounts })`, donde `items` es el resultado de `pickTop`: pinta la sección «Más vistos» con las mismas tarjetas de producto de `listHTML` (enlace al detalle `#/producto/:id`, foto, nombre y precio, o «Precio por cotizar» si es bajo pedido), una insignia con el puesto (1, 2, 3) en cada tarjeta y, solo si `showCounts` es `true`, la etiqueta «N vistas» (singular «1 vista»); con `items` vacío devuelve `""`. Todo texto dinámico va con `escapeHtml`.
+    - En `app.js`, `showDetail` programa tras cargar un producto existente un temporizador de `VIEW_DELAY_MS`: si `shouldCountView(sessionStorage, id, hayAdmin)` es `true` llama a `store.registerView(id)` y luego a `markViewed`; el temporizador se cancela si el visitante sale del detalle antes de cumplirse, y cualquier error se ignora en silencio (`console.warn`) sin interrumpir la vista.
+    - En la portada `#/` (sin texto de búsqueda ni filtros activos y solo si `showTopViewed` es `true`), `app.js` carga en segundo plano `listTopStats(6)`, obtiene los productos con `getProductLite` en paralelo, calcula `pickTop` y pinta `topViewedHTML` encima de la lista de productos, con `showCounts` según `showViewCounts`. El resultado se cachea durante la sesión; si falla o no hay resultados no se muestra nada y no bloquea la carga de la lista.
+  - Panel admin:
+    - En la pestaña Sitio, dentro de la tarjeta «Apariencia y pie de página», hay dos interruptores —«Mostrar la sección Más vistos en el inicio» (`#siteShowTopViewed`) y «Mostrar el número de vistas» (`#siteShowViewCounts`)— que se cargan con `fillSiteForm` y se guardan con el resto de ajustes del sitio en `onSaveSiteSettings` (vía `normalizeSite`).
+    - En la pestaña Resumen, una tarjeta «Más vistos» muestra los `TOP_ADMIN_COUNT` (5) productos más vistos con nombre y cifra real, usando la lista de productos que el panel ya cargó (`ctx.products()`) cruzada con `listTopStats`; incluye el texto «Las vistas se cuentan una vez por visitante y sesión.» y, si no hay datos, «Aún no hay vistas registradas.»
+  - Estilos: `styles.css` pinta la sección con 3 tarjetas en fila en escritorio y desplazamiento horizontal con `scroll-snap` en móvil (≤760 px), insignia de puesto y etiqueta de vistas, usando las variables del tema (`--surface`, `--ink`, `--mute`, `--blue`, `--on-blue`, `--p1`…), legibles en claro y oscuro.
 
 ## Criterios de aceptación
 - Dado un visitante sin sesión, cuando consulta `products_private`, entonces Firestore rechaza la lectura (RF-06).

@@ -17,6 +17,7 @@ import { availabilityFor, normalizeStock, resolveStock, fulfillmentOf } from "./
 import { showAlert, confirmAction, promptFields } from "./alerts.js";
 import { describeProductErrors, firstInvalidFieldId } from "./alert-model.js";
 import { missingCatalog } from "./paging.js";
+import { TOP_ADMIN_COUNT, pickTop } from "./popularity.js";
 import {
   DEFAULT_SITE,
   normalizeSite,
@@ -214,6 +215,8 @@ function fillSiteForm(raw) {
   const footerText = document.getElementById("siteFooterText");
   if (name) name.value = site.siteName;
   if (footerText) footerText.value = site.footerText;
+  if (document.getElementById("siteShowTopViewed")) document.getElementById("siteShowTopViewed").checked = site.showTopViewed;
+  if (document.getElementById("siteShowViewCounts")) document.getElementById("siteShowViewCounts").checked = site.showViewCounts;
   for (const info of SITE_COLORS) {
     setSiteColor(info, site[info.siteKey]);
     const err = document.getElementById(info.errId);
@@ -260,6 +263,8 @@ async function onSaveSiteSettings() {
     headerColor: colors.headerColor,
     footerColor: colors.footerColor,
     socials: [...siteSocials],
+    showTopViewed: document.getElementById("siteShowTopViewed")?.checked,
+    showViewCounts: document.getElementById("siteShowViewCounts")?.checked,
   });
   const btn = document.getElementById("siteSave");
   if (btn) btn.disabled = true;
@@ -1148,6 +1153,19 @@ export async function showAdmin(ctx) {
   let currentSite = normalizeSite(DEFAULT_SITE);
   try { currentSite = normalizeSite(await store.getSiteSettings()); }
   catch { currentSite = loadSiteCache(siteStorage()); }
+  // RF-32: estadísticas de vistas para la tarjeta «Más vistos» del Resumen.
+  // Si la consulta falla se muestra el mensaje de vacío, sin romper el panel.
+  let topStats = [];
+  try { topStats = await store.listTopStats(TOP_ADMIN_COUNT); }
+  catch { topStats = []; }
+  const topAdminItems = pickTop(topStats, list, { count: TOP_ADMIN_COUNT, minViews: 1 });
+  const topAdminCard = `<section class="top-admin-card" aria-label="Más vistos">
+      <h3>Más vistos</h3>
+      ${topAdminItems.length
+        ? `<ol class="top-admin-list">${topAdminItems.map((it) => `<li><span class="top-admin-name">${h(it.product.name ?? "")}</span><strong class="top-admin-views">${h(`${it.views} ${it.views === 1 ? "vista" : "vistas"}`)}</strong></li>`).join("")}</ol>`
+        : `<p class="msg">${h("Aún no hay vistas registradas.")}</p>`}
+      <p class="hint">${h("Las vistas se cuentan una vez por visitante y sesión.")}</p>
+    </section>`;
   const contactCard = `<section class="contact-card" id="contactCard" aria-label="Contacto de WhatsApp">
       <h3>Contacto de WhatsApp</h3>
       <label for="waNumber">Número de WhatsApp</label>
@@ -1212,6 +1230,11 @@ export async function showAdmin(ctx) {
         </div>
         <p class="err" id="socialErr" role="alert"></p>
         <div id="socialList" class="social-list"></div>
+      </div>
+      <div class="top-viewed-settings">
+        <h4>Más vistos</h4>
+        <label class="check" for="siteShowTopViewed"><input type="checkbox" id="siteShowTopViewed"> Mostrar la sección Más vistos en el inicio</label>
+        <label class="check" for="siteShowViewCounts"><input type="checkbox" id="siteShowViewCounts"> Mostrar el número de vistas</label>
       </div>
       <p class="err" id="siteErr" role="alert"></p>
       <p class="site-settings-actions">
@@ -1330,7 +1353,7 @@ export async function showAdmin(ctx) {
   const byCatalog = summarizeByCatalog(list, priv, catalogs);
   $app.innerHTML = `<div class="admin-head"><h2>Panel</h2><button class="btn ghost" id="out">Salir</button></div>
     ${tabsHTML(activeTab, ctx.newReservationsCount?.() ?? 0)}
-    ${panel("resumen", activeTab, summaryHTML(summarize(list, priv)) + catalogSummaryHTML(byCatalog, investmentShares(byCatalog.rows)))}
+    ${panel("resumen", activeTab, summaryHTML(summarize(list, priv)) + catalogSummaryHTML(byCatalog, investmentShares(byCatalog.rows)) + topAdminCard)}
     ${panel("crear", activeTab, createForm)}
     ${panel("inventario", activeTab, inventoryPanel)}
     ${panel("apartados", activeTab, reservationsPanel)}

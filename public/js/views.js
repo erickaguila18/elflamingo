@@ -166,24 +166,51 @@ export function catalogPageHTML(catalog, products = [], { filters = DEFAULT_FILT
   ${filterDialogHTML(filters)}`;
 }
 
+/* Tarjeta de producto compartida (listHTML y «Más vistos», RF-32).
+ * `badgeHTML` va sobre la foto y `footerHTML` tras el precio, dentro del enlace. */
+function productCardHTML(p, badgeHTML = "", footerHTML = "") {
+  // RF-27: bajo pedido nunca muestra precio (ni uno numérico por error).
+  const preorder = p.fulfillment === "preorder" || p.availability === "pedido";
+  const tag = preorder
+    ? `<span class="tag tag-preorder" data-availability="pedido">${h("Bajo pedido")}</span>`
+    : p.availability !== "disponible" ? `<span class="tag">${h(availabilityLabel(p.availability))}</span>` : "";
+  return `
+    <a class="tile" href="#/producto/${encodeURIComponent(p.id)}">
+      <div class="ph"><img src="${h(p.thumb)}" alt="${h(p.name)}" loading="lazy">${tag}${badgeHTML}</div>
+      <h3>${h(p.name)}</h3><span class="price">${preorder ? h("Precio por cotizar") : money(p.price)}</span>${footerHTML}
+    </a>`;
+}
+
 export function listHTML(products, q = "") {
   const t = q.trim().toLowerCase();
   const items = t ? products.filter((p) => (p.name ?? "").toLowerCase().includes(t)) : products;
   if (!items.length) {
     return `<p class="msg">${products.length ? "Ningún producto coincide con tu búsqueda." : "Aún no hay productos en el catálogo."}</p>`;
   }
-  return `<section class="grid">${items.map((p) => {
-    // RF-27: bajo pedido nunca muestra precio (ni uno numérico por error).
-    const preorder = p.fulfillment === "preorder" || p.availability === "pedido";
-    const tag = preorder
-      ? `<span class="tag tag-preorder" data-availability="pedido">${h("Bajo pedido")}</span>`
-      : p.availability !== "disponible" ? `<span class="tag">${h(availabilityLabel(p.availability))}</span>` : "";
-    return `
-    <a class="tile" href="#/producto/${encodeURIComponent(p.id)}">
-      <div class="ph"><img src="${h(p.thumb)}" alt="${h(p.name)}" loading="lazy">${tag}</div>
-      <h3>${h(p.name)}</h3><span class="price">${preorder ? h("Precio por cotizar") : money(p.price)}</span>
-    </a>`;
-  }).join("")}</section>`;
+  return `<section class="grid">${items.map((p) => productCardHTML(p)).join("")}</section>`;
+}
+
+/* Sección «Más vistos» del inicio (RF-32): `items` es el resultado de
+ * pickTop ([{ product, views, rank }]). Pinta las mismas tarjetas de
+ * producto con una insignia del puesto y, solo si `showCounts` es true,
+ * la etiqueta «N vista(s)». Sin ítems válidos devuelve "". */
+export function topViewedHTML(items, { showCounts = false } = {}) {
+  const list = (Array.isArray(items) ? items : []).filter((it) => it && it.product);
+  if (!list.length) return "";
+  const cards = list.map((it, i) => {
+    const p = it.product;
+    const rank = Number.isFinite(it.rank) && it.rank > 0 ? Math.floor(it.rank) : i + 1;
+    const views = Number.isFinite(it.views) ? Math.floor(it.views) : 0;
+    const badge = `<span class="top-rank top-viewed-rank" aria-label="Puesto ${h(String(rank))}">${h(String(rank))}</span>`;
+    const footer = showCounts === true
+      ? `<span class="top-viewed-views top-viewed-count">${h(`${views} ${views === 1 ? "vista" : "vistas"}`)}</span>`
+      : "";
+    return productCardHTML(p, badge, footer);
+  }).join("");
+  return `<section class="catalog-section top-viewed" aria-labelledby="topViewedTitle">
+    <h2 id="topViewedTitle">Más vistos</h2>
+    <div class="top-viewed-grid">${cards}</div>
+  </section>`;
 }
 
 export function detailHTML(p, { pageUrl = "", whatsapp = APP.whatsapp, catalog = null } = {}) {
