@@ -120,6 +120,7 @@ const firestoreStub = {
   limit,
   serverTimestamp: () => TS,
   deleteField: () => "__DELETE_FIELD__",
+  increment: (n) => ({ __increment: n }),
 };
 
 await mock.module(new URL("../public/js/firebase.js", import.meta.url).href, {
@@ -850,4 +851,64 @@ test("watchNewReservations: where status nuevo con limit 100 y sin orderBy; adde
   docs["reservations/p2_554"] = { productId: "p2", phone: "554", status: "nuevo" };
   emitSnapshots();
   assert.equal(events.length, 3, "cancelada la suscripción ya no avisa");
+});
+
+/* ---------- RF-32: contador de vistas ---------- */
+
+test("registerView: setDoc en product_stats/<id> con increment(1) y merge true", async () => {
+  reset();
+  await store.registerView("p1");
+  const sets = calls.filter((c) => c[0] === "setDoc");
+  assert.equal(sets.length, 1);
+  assert.equal(sets[0][1].path, "product_stats/p1");
+  assert.deepEqual(sets[0][2], { views: { __increment: 1 } });
+  assert.deepEqual(sets[0][3], { merge: true });
+});
+
+test("listTopStats: ordena por views desc, limita y devuelve [{ id, views }]", async () => {
+  reset({
+    "product_stats/a": { views: 2 },
+    "product_stats/b": { views: 20 },
+    "product_stats/c": { views: 10 },
+    "products/a": { name: "No entra", views: 999 },
+  });
+
+  const items = await store.listTopStats(2);
+  assert.equal(queries.at(-1).path, "product_stats");
+  assert.deepEqual(constraint("orderBy")?.args, ["views", "desc"]);
+  assert.equal(constraint("limit")?.n, 2);
+  assert.deepEqual(items, [
+    { id: "b", views: 20 },
+    { id: "c", views: 10 },
+  ]);
+});
+
+test("listTopStats: el límite por defecto es 6", async () => {
+  reset({ "product_stats/a": { views: 1 } });
+  const items = await store.listTopStats();
+  assert.equal(constraint("limit")?.n, 6);
+  assert.deepEqual(items, [{ id: "a", views: 1 }]);
+});
+
+test("getProductLite: lee solo products/<id>, sin fotos, y devuelve null si no existe", async () => {
+  reset({
+    "products/p1": { name: "Alfa", price: 100, availability: "disponible" },
+    "products/p1/photos/0": { data: "foto", order: 0 },
+    "products_private/p1": { cost: 60, stock: 1, sold: 0 },
+  });
+
+  const lite = await store.getProductLite("p1");
+  assert.deepEqual(lite, { id: "p1", name: "Alfa", price: 100, availability: "disponible" });
+  assert.ok(!("photos" in lite));
+
+  assert.equal(await store.getProductLite("nope"), null);
+});
+
+test("getProductLite: no consulta la subcolección de fotos", async () => {
+  reset({
+    "products/p1": { name: "Alfa", availability: "disponible" },
+    "products/p1/photos/0": { data: "foto", order: 0 },
+  });
+  await store.getProductLite("p1");
+  assert.equal(queries.length, 0, "solo getDoc al documento, sin getDocs a photos");
 });

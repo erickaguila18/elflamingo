@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML, loadMoreHTML, drawerHTML, catalogSummaryHTML, salesReportHTML, salesRowHTML, reservationsHTML, reservationRowHTML, newReservationsBadgeHTML } from "../public/js/views.js";
+import { summaryHTML, detailHTML, listHTML, catalogNavHTML, homeHTML, catalogPageHTML, searchBarHTML, filterDialogHTML, socialsHTML, loadMoreHTML, drawerHTML, catalogSummaryHTML, salesReportHTML, salesRowHTML, reservationsHTML, reservationRowHTML, newReservationsBadgeHTML, topViewedHTML } from "../public/js/views.js";
 import { summarizeSales } from "../public/js/sales.js";
 import { summarize, summarizeByCatalog, investmentShares } from "../public/js/stats.js";
 import { resolveCatalogs } from "../public/js/catalogs.js";
@@ -972,4 +972,70 @@ test("RF-31 newReservationsBadgeHTML: muestra el conteo y se oculta sin nuevos",
     assert.ok(html.includes("hidden"), "oculta sin nuevos");
   }
   assert.ok(newReservationsBadgeHTML(2.9).includes(">2</span>"), "recorta decimales");
+});
+
+/* ---------- más vistos en el inicio (RF-32) ---------- */
+
+const TOP1 = { id: "p1", name: "Alfa", price: 100, thumb: "t1", availability: "disponible" };
+const TOP2 = { id: "p2", name: "Beta", price: 200, thumb: "t2", availability: "disponible" };
+const TOP3 = { id: "p3", name: "Gamma", price: 300, thumb: "t3", availability: "disponible" };
+const topItems = () => [
+  { product: TOP1, views: 20, rank: 1 },
+  { product: TOP2, views: 10, rank: 2 },
+  { product: TOP3, views: 3, rank: 3 },
+];
+
+test("RF-32 topViewedHTML: sección «Más vistos» con las tarjetas de producto y los puestos 1, 2 y 3", () => {
+  const html = topViewedHTML(topItems(), { showCounts: false });
+  assert.ok(html.includes("Más vistos"), "título de la sección");
+  for (const [rank, product] of [[1, TOP1], [2, TOP2], [3, TOP3]]) {
+    assert.ok(html.includes(`href="#/producto/${product.id}"`), `enlace al detalle de ${product.id}`);
+    assert.ok(html.includes(`>${rank}</span>`), `insignia con el puesto ${rank}`);
+    assert.ok(html.includes(product.name), `nombre de ${product.name}`);
+    assert.ok(html.includes("tile"), "misma tarjeta de producto que listHTML");
+  }
+  assert.ok(html.indexOf("Alfa") < html.indexOf("Beta") && html.indexOf("Beta") < html.indexOf("Gamma"), "en el orden de puestos recibido");
+});
+
+test("RF-32 topViewedHTML: con showCounts true muestra «N vistas» y sin él no muestra ninguna cifra", () => {
+  const conCifras = topViewedHTML(topItems(), { showCounts: true });
+  assert.ok(conCifras.includes("20 vistas"), "20 vistas");
+  assert.ok(conCifras.includes("10 vistas"), "10 vistas");
+  assert.ok(conCifras.includes("3 vistas"), "3 vistas");
+
+  for (const opts of [{ showCounts: false }, {}, undefined]) {
+    const sinCifras = topViewedHTML(topItems(), opts);
+    assert.ok(!sinCifras.includes("vistas"), `sin etiqueta de vistas con ${JSON.stringify(opts)}`);
+    assert.ok(!sinCifras.includes("20 vistas"), "sin la etiqueta de las 20 vistas");
+  }
+});
+
+test("RF-32 topViewedHTML: una sola vista se escribe en singular", () => {
+  const html = topViewedHTML([{ product: TOP1, views: 1, rank: 1 }], { showCounts: true });
+  assert.ok(html.includes("1 vista"), "singular");
+  assert.ok(!html.includes("1 vistas"), "sin plural incorrecto");
+});
+
+test("RF-32 topViewedHTML: sin ítems devuelve cadena vacía", () => {
+  assert.equal(topViewedHTML([], { showCounts: true }), "");
+  assert.equal(topViewedHTML([], { showCounts: false }), "");
+  assert.equal(topViewedHTML(null), "");
+  assert.equal(topViewedHTML(undefined), "");
+});
+
+test("RF-32 topViewedHTML: escapa el nombre del producto", () => {
+  const evil = { ...TOP1, name: '<script>alert(1)</script>', thumb: 'x" onerror="alert(2)' };
+  const html = topViewedHTML([{ product: evil, views: 5, rank: 1 }], { showCounts: true });
+  assert.ok(!html.includes("<script>alert(1)</script>"), "nombre escapado");
+  assert.ok(html.includes("&lt;script&gt;"), "escapado legible");
+  assert.ok(!html.includes('onerror="alert(2)"'), "la foto no rompe atributos");
+});
+
+test("RF-32 topViewedHTML: un producto bajo pedido muestra «Precio por cotizar» y ningún precio", () => {
+  const pedido = { ...PRE, id: "pp1", name: "Pedido especial" };
+  const html = topViewedHTML([{ product: pedido, views: 9, rank: 1 }], { showCounts: true });
+  assert.ok(html.includes("Precio por cotizar"), "precio por cotizar");
+  assert.ok(html.includes("Bajo pedido"), "etiqueta bajo pedido");
+  assert.ok(!html.includes("98765") && !html.includes(money(98765)), "sin el precio numérico ni formateado");
+  assert.ok(!html.includes("424242"), "sin el costo");
 });

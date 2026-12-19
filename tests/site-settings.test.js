@@ -37,6 +37,8 @@ test("DEFAULT_SITE tiene los valores predeterminados pedidos", () => {
     headerColor: "#0b1730",
     footerColor: "#0b1730",
     socials: [],
+    showTopViewed: true,
+    showViewCounts: false,
   });
   assert.ok(Object.isFrozen(DEFAULT_SITE));
 });
@@ -273,6 +275,8 @@ test("normalizeSite normaliza un sitio completo válido", () => {
     headerColor: "#0b1730",
     footerColor: "#ffffff",
     socials: ["https://instagram.com/mi", "https://www.facebook.com/mi"],
+    showTopViewed: true,
+    showViewCounts: false,
   });
 });
 
@@ -355,6 +359,17 @@ test("normalizeSite no muta el objeto de entrada", () => {
   const raw = { siteName: " Tienda ", socials: ["instagram.com/a"] };
   normalizeSite(raw);
   assert.deepEqual(raw, { siteName: " Tienda ", socials: ["instagram.com/a"] });
+});
+
+test("normalizeSite: showTopViewed y showViewCounts solo aceptan booleanos reales (RF-32)", () => {
+  assert.equal(normalizeSite({ showTopViewed: true }).showTopViewed, true);
+  assert.equal(normalizeSite({ showTopViewed: false }).showTopViewed, false);
+  assert.equal(normalizeSite({ showViewCounts: true }).showViewCounts, true);
+  assert.equal(normalizeSite({ showViewCounts: false }).showViewCounts, false);
+  for (const bad of ["true", "false", 1, 0, null, undefined, {}, []]) {
+    assert.equal(normalizeSite({ showTopViewed: bad }).showTopViewed, true, `showTopViewed: ${String(bad)}`);
+    assert.equal(normalizeSite({ showViewCounts: bad }).showViewCounts, false, `showViewCounts: ${String(bad)}`);
+  }
 });
 
 /* ---------- caché en storage ---------- */

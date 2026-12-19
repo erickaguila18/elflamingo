@@ -1,7 +1,7 @@
 import { auth, authM } from "./firebase.js";
 import * as store from "./store.js";
 import { parseRoute } from "./router.js";
-import { detailHTML, catalogNavHTML, homeHTML, catalogPageHTML, socialsHTML, drawerHTML, newReservationsBadgeHTML } from "./views.js";
+import { detailHTML, catalogNavHTML, homeHTML, catalogPageHTML, socialsHTML, drawerHTML, newReservationsBadgeHTML, topViewedHTML } from "./views.js";
 import { escapeHtml as h } from "./format.js";
 import { APP } from "./config.js";
 import { describeError } from "./errors.js";
@@ -9,7 +9,8 @@ import { initSettings } from "./settings-ui.js";
 import { resolveWhatsapp } from "./contact.js";
 import { DEFAULT_CATALOGS, resolveCatalogs, catalogOf } from "./catalogs.js";
 import { iconHTML } from "./icons.js";
-import { DEFAULT_FILTERS, parseFilterNumber, filterProducts } from "./filters.js";
+import { DEFAULT_FILTERS, parseFilterNumber, filterProducts, activeFilterCount } from "./filters.js";
+import { VIEW_DELAY_MS, shouldCountView, markViewed, pickTop } from "./popularity.js";
 import { effectiveCatalogId, needsFullLoad, mergePage, nextShown, PAGE_SIZE } from "./paging.js";
 import { showAdmin } from "./admin.js";
 import { DEFAULT_SITE, normalizeSite, readableTextColor, loadSiteCache, saveSiteCache } from "./site-settings.js";
@@ -33,6 +34,10 @@ let filteredKey = null;
 /* RF-31: listener de apartados nuevos (solo con sesión admin) y su conteo. */
 let reservationsStop = null;
 let newReservationsCount = 0;
+/* RF-32: temporizador del conteo de vistas y caché de «Más vistos» de la portada. */
+let viewTimer = null;
+let topViewedCache = null;
+let topViewedPromise = null;
 // RF-20: solo decide el estado inicial del buscador plegable; el resto lo resuelve CSS.
 const narrowScreen = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 760px)") : null;
 
@@ -143,6 +148,18 @@ function getStorage() {
   try { return window.localStorage; } catch { return null; }
 }
 
+/* RF-32: sessionStorage para el conteo de vistas (null si no está disponible). */
+function sessionStorageOrNull() {
+  try { return window.sessionStorage; } catch { return null; }
+}
+
+function cancelViewTimer() {
+  if (viewTimer != null) {
+    clearTimeout(viewTimer);
+    viewTimer = null;
+  }
+}
+
 /* RF-18: primero la caché local; después Firestore (si falla, se queda la caché/predeterminados). */
 async function initSite() {
   const storage = getStorage();
@@ -212,6 +229,8 @@ function resetPublicCaches() {
   forceFullLoad = false;
   filteredShown = PAGE_SIZE;
   filteredKey = null;
+  topViewedCache = null;
+  topViewedPromise = null;
 }
 
 /* RF-19: conteos de las tarjetas, en segundo plano y sin bloquear la vista. */
@@ -251,6 +270,46 @@ function loadCounts(catalogs) {
   }
 }
 
+/* RF-32: «Más vistos» de la portada, en segundo plano y cacheado en la sesión.
+ * Si falla devuelve [] y no bloquea la carga de la lista. */
+function canShowTopViewed() {
+  return currentSite.showTopViewed === true
+    && !String(filters.q ?? "").trim()
+    && activeFilterCount(filters) === 0;
+}
+
+async function loadTopViewed() {
+  if (topViewedCache) return topViewedCache;
+  if (!topViewedPromise) {
+    topViewedPromise = (async () => {
+      try {
+        const stats = await store.listTopStats(6);
+        const products = (await Promise.all(stats.map((s) => store.getProductLite(s.id)))).filter(Boolean);
+        topViewedCache = pickTop(stats, products);
+      } catch (e) {
+        console.warn(e?.message ?? "No se pudieron cargar los productos más vistos.");
+        topViewedCache = [];
+      }
+      return topViewedCache;
+    })();
+  }
+  return topViewedPromise;
+}
+
+function paintTopViewed() {
+  if (!canShowTopViewed()) return;
+  const anchor = $app.querySelectorAll(".catalog-section")[1] ?? $app.querySelector(".grid");
+  if (!anchor) return;
+  const slot = document.createElement("div");
+  slot.className = "top-viewed-slot";
+  slot.dataset.topViewedSlot = "";
+  anchor.before(slot);
+  loadTopViewed().then((items) => {
+    if (!slot.isConnected || !canShowTopViewed()) return;
+    slot.innerHTML = topViewedHTML(items, { showCounts: currentSite.showViewCounts === true });
+  }).catch(() => { /* loadTopViewed ya avisó; sin sección */ });
+}
+
 /* RF-19: primera página de un catálogo; si ya está en memoria no se repite. */
 async function fetchFirstPage(catalogId) {
   const key = pageKey(catalogId);
@@ -286,6 +345,7 @@ function applyFiltered(all, viewFilters) {
 }
 
 async function render() {
+  if (viewTimer != null) { clearTimeout(viewTimer); viewTimer = null; }
   const r = parseRoute(location.hash);
   // RF-18: el pie público no se muestra en el panel admin.
   if ($footer) $footer.hidden = r.name === "admin";
@@ -323,6 +383,7 @@ async function render() {
         $app.innerHTML = catalogNavHTML(catalogs, effective)
           + homeHTML(catalogs, items, { filters: viewFilters, counts: countsSnapshot(catalogs), paging });
         paintCounts();
+        paintTopViewed();
       } else {
         const catalog = catalogs.find((c) => c.id === r.id);
         $app.innerHTML = catalogNavHTML(catalogs, catalog ? catalog.id : null) + (catalog
@@ -463,6 +524,22 @@ async function showDetail(id) {
   // RF-13: enlace de vuelta al catálogo del producto
   const catalog = catalogs.find((c) => c.id === catalogOf(p)) ?? null;
   $app.innerHTML = detailHTML(p, { pageUrl: location.href.split("#")[0] + "#/producto/" + encodeURIComponent(p.id), whatsapp, catalog });
+  // RF-32: contar la vista solo si el detalle lleva VIEW_DELAY_MS abierto
+  // (una vez por sesión y producto, nunca con admin). Se cancela en render()
+  // si el visitante sale antes; un error nunca interrumpe la vista.
+  cancelViewTimer();
+  viewTimer = setTimeout(async () => {
+    viewTimer = null;
+    try {
+      const storage = sessionStorageOrNull();
+      if (shouldCountView(storage, p.id, Boolean(user))) {
+        await store.registerView(p.id);
+        markViewed(storage, p.id);
+      }
+    } catch (e) {
+      console.warn(e?.message ?? "No se pudo registrar la vista.");
+    }
+  }, VIEW_DELAY_MS);
   $app.querySelectorAll("[data-thumb]").forEach((b) => b.addEventListener("click", () => {
     document.getElementById("mainPh").src = p.photos[b.dataset.thumb];
     $app.querySelectorAll("[data-thumb]").forEach((x) => x.setAttribute("aria-current", x === b));

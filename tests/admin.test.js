@@ -280,3 +280,35 @@ test("RF-26: estilos del corte, anuladas, 6 pestañas a 360px y @media print", (
   assert.match(print, /display:none/, "oculta elementos al imprimir");
   assert.match(print, /#000|black|#fff|white/, "blanco y negro al imprimir");
 });
+
+/* ---------- RF-32: ajustes de «Más vistos» y tarjeta en el Resumen ---------- */
+
+test("RF-32: la tarjeta de Sitio tiene los dos interruptores de Más vistos con sus etiquetas", () => {
+  const siteCard = ADMIN.slice(ADMIN.indexOf("const siteCard ="), ADMIN.indexOf("// RF-13: botones para crear"));
+  assert.ok(siteCard.includes('id="siteShowTopViewed"'), "interruptor de la sección");
+  assert.ok(siteCard.includes("Mostrar la sección Más vistos en el inicio"), "etiqueta de la sección");
+  assert.ok(siteCard.includes('id="siteShowViewCounts"'), "interruptor de las cifras");
+  assert.ok(siteCard.includes("Mostrar el número de vistas"), "etiqueta de las cifras");
+  assert.match(siteCard, /for="siteShowTopViewed"/, "label asociado a showTopViewed");
+  assert.match(siteCard, /for="siteShowViewCounts"/, "label asociado a showViewCounts");
+});
+
+test("RF-32: los interruptores se cargan con fillSiteForm y se guardan con el resto de ajustes", () => {
+  const fill = ADMIN.slice(ADMIN.indexOf("function fillSiteForm"), ADMIN.indexOf("async function onSaveSiteSettings"));
+  assert.match(fill, /getElementById\("siteShowTopViewed"\)[^;]*\.checked\s*=\s*site\.showTopViewed/, "carga showTopViewed");
+  assert.match(fill, /getElementById\("siteShowViewCounts"\)[^;]*\.checked\s*=\s*site\.showViewCounts/, "carga showViewCounts");
+  const save = ADMIN.slice(ADMIN.indexOf("async function onSaveSiteSettings"), ADMIN.indexOf("function bindSiteSettings"));
+  assert.match(save, /showTopViewed:\s*document\.getElementById\("siteShowTopViewed"\)\?\.checked/, "guarda showTopViewed");
+  assert.match(save, /showViewCounts:\s*document\.getElementById\("siteShowViewCounts"\)\?\.checked/, "guarda showViewCounts");
+  assert.match(save, /store\.saveSiteSettings\(site\)/, "se guarda con el resto de ajustes del sitio");
+});
+
+test("RF-32: el Resumen muestra la tarjeta Más vistos con los 5 primeros y cifras reales", () => {
+  assert.match(ADMIN, /import\s*\{[^}]*\bTOP_ADMIN_COUNT\b[^}]*\}\s*from\s*"\.\/popularity\.js"/, "TOP_ADMIN_COUNT desde popularity.js");
+  assert.ok(ADMIN.includes("store.listTopStats("), "lee las estadísticas con listTopStats");
+  assert.ok(ADMIN.includes("Más vistos"), "tarjeta Más vistos");
+  assert.ok(ADMIN.includes("Las vistas se cuentan una vez por visitante y sesión."), "texto informativo exacto");
+  assert.ok(ADMIN.includes("Aún no hay vistas registradas."), "mensaje sin datos");
+  const resumen = ADMIN.slice(ADMIN.indexOf("${panel(\"resumen\""), ADMIN.indexOf("${panel(\"crear\""));
+  assert.ok(resumen.includes("topAdminCard") || resumen.includes("topViewedAdmin"), "la tarjeta va en la pestaña Resumen");
+});
